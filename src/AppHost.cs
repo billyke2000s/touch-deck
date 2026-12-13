@@ -18,6 +18,8 @@ namespace TouchDeck
         public static StatsService Stats { get; private set; } = null!;
         public static AudioService Audio { get; private set; } = null!;
         public static FpsService Fps { get; } = new();
+        public static GameWatcher Games { get; } = new();
+        public static SceneDirector Scenes { get; private set; } = null!;
         public static ActionRunner Runner { get; private set; } = null!;
         public static DeckWindow? Deck { get; private set; }
         public static EditorWindow? Editor { get; private set; }
@@ -30,6 +32,8 @@ namespace TouchDeck
             Stats = new StatsService();
             Audio = new AudioService();
             Runner = new ActionRunner(Obs, Media);
+            Scenes = new SceneDirector(Obs, Games);
+            Scenes.Message += m => Deck?.Toast(m);
             _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
             _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveNow(); };
             // typing in the editor changes the config on every key press; rebuild the deck once typing pauses

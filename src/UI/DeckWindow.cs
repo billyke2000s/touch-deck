@@ -59,8 +59,9 @@ namespace TouchDeck.UI
         DateTime _lastInput = DateTime.Now;
         HwndSource? _source;
 
-        // per-game pages
+        // per-game pages: where we came from, and what triggered the jump (so each trigger only undoes its own jump)
         int? _pageBeforeAuto;
+        bool _autoFromGame;
 
         // mouse-type panel fallback
         bool _lastTrackOnDeck;
@@ -150,6 +151,9 @@ namespace TouchDeck.UI
             r.Back += GoBack;
             r.ShowAmbient += ShowAmbientNow;
             r.MicChanged += OnMicChanged;
+            AppHost.Scenes.Changed += OnMicChanged;
+            AppHost.Games.Started += OnGameStarted;
+            AppHost.Games.Stopped += OnGameStopped;
             AppHost.Obs.StateChanged += OnObsChanged;
             AppHost.Media.Changed += OnMediaChanged;
         }
@@ -169,6 +173,9 @@ namespace TouchDeck.UI
             r.Back -= GoBack;
             r.ShowAmbient -= ShowAmbientNow;
             r.MicChanged -= OnMicChanged;
+            AppHost.Scenes.Changed -= OnMicChanged;
+            AppHost.Games.Started -= OnGameStarted;
+            AppHost.Games.Stopped -= OnGameStopped;
             AppHost.Obs.StateChanged -= OnObsChanged;
             AppHost.Media.Changed -= OnMediaChanged;
             _source?.RemoveHook(WndProc);
@@ -630,6 +637,30 @@ namespace TouchDeck.UI
             ShowPage(target, -1);
         }
 
+        /// <summary>Steam/linked game started: show the deck page whose "show when playing" list has the game.</summary>
+        void OnGameStarted(GameInfo game)
+        {
+            if (!Cfg.GamePagesFromSteam) return;
+            int match = Cfg.Pages.FindIndex(p => SceneLogic.SplitApps(p.AutoApps).Any(a =>
+                a.Equals(game.Name, StringComparison.OrdinalIgnoreCase) || (game.Exe != "" && a.Equals(SceneLogic.StripExe(game.Exe), StringComparison.OrdinalIgnoreCase))));
+            if (match < 0 || match == _page) return;
+            _pageBeforeAuto ??= _page;
+            _autoFromGame = true;
+            ShowPage(match, +1);
+        }
+
+        void OnGameStopped(GameInfo game)
+        {
+            if (!_pageBeforeAuto.HasValue || !_autoFromGame) return;
+            bool wasGamePage = SceneLogic.SplitApps(Cfg.Pages[Math.Clamp(_page, 0, Cfg.Pages.Count - 1)].AutoApps)
+                .Any(a => a.Equals(game.Name, StringComparison.OrdinalIgnoreCase) || a.Equals(game.Exe, StringComparison.OrdinalIgnoreCase));
+            if (!wasGamePage) return;
+            int back = Math.Clamp(_pageBeforeAuto.Value, 0, Cfg.Pages.Count - 1);
+            _pageBeforeAuto = null;
+            _autoFromGame = false;
+            ShowPage(back, -1);
+        }
+
         void OnForegroundChanged(string app)
         {
             if (!Cfg.AutoPages || app.Length == 0) return;
@@ -641,7 +672,7 @@ namespace TouchDeck.UI
                 _pageBeforeAuto ??= _page;
                 ShowPage(match, +1);
             }
-            else if (_pageBeforeAuto.HasValue)
+            else if (_pageBeforeAuto.HasValue && !_autoFromGame)
             {
                 int back = Math.Clamp(_pageBeforeAuto.Value, 0, Cfg.Pages.Count - 1);
                 _pageBeforeAuto = null;

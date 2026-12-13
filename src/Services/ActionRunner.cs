@@ -84,6 +84,13 @@ namespace TouchDeck.Services
                     case ActionType.Macro: await MacroRunner.RunAsync(b.Value, this); break;
                     case ActionType.OpenFolder: OpenFolder?.Invoke(b.TargetPage); break;
                     case ActionType.Back: Back?.Invoke(); break;
+                    case ActionType.SceneRole:
+                        await AppHost.Scenes.ShowRole(b.Value);
+                        break;
+                    case ActionType.SceneSet:
+                        AppHost.Scenes.ActivateSet(b.Value);
+                        Message?.Invoke($"Scene set: {b.Value}");
+                        break;
                     case ActionType.MicMute:
                         if (!AppHost.Audio.HasMic) { Message?.Invoke("No microphone found"); break; }
                         AppHost.Audio.MicMuted = !AppHost.Audio.MicMuted;

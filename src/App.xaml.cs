@@ -42,6 +42,7 @@ namespace TouchDeck
             AutoStart.Apply(cfg.StartWithWindows);
 
             await AppHost.Media.InitAsync();
+            AppHost.Games.Start();
             CreateTray();
             AppHost.RecreateDeck();
 

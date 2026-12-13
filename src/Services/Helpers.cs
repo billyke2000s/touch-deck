@@ -21,6 +21,7 @@ namespace TouchDeck.Services
     ///   volume 40               set PC volume to 40 %
     ///   mic mute | mic unmute | mic toggle   (Windows-wide microphone mute)
     ///   obs.scene Gaming | obs.stream | obs.record | obs.mute Mic/Aux
+    ///   role BRB                show the active scene set's BRB scene · set Christmas   make a set active
     ///   page next | page prev | page 3 | folder 4 | back
     ///   screensaver
     /// </summary>
@@ -30,7 +31,7 @@ namespace TouchDeck.Services
             "One step per line:\n" +
             "key Ctrl+Shift+M · type hello · wait 500 · launch C:\\path\\app.exe · url https://…\n" +
             "media playpause|next|previous|stop|volumeup|volumedown|mute · volume 40 · mic mute|unmute|toggle\n" +
-            "obs.scene Gaming · obs.stream · obs.record · obs.mute Mic/Aux\n" +
+            "obs.scene Gaming · role BRB · set Christmas · obs.stream · obs.record · obs.mute Mic/Aux\n" +
             "page next|prev|3 · folder 4 · back · screensaver · # comment";
 
         public static async Task RunAsync(string script, ActionRunner runner)
@@ -82,6 +83,8 @@ namespace TouchDeck.Services
                         if (double.TryParse(arg.TrimEnd('%'), out var vol)) AppHost.Audio.MasterVolume = (float)Math.Clamp(vol / 100, 0, 1);
                         continue;
                     case "obs.scene": step = new() { Action = ActionType.ObsScene, Value = arg }; break;
+                    case "role": step = new() { Action = ActionType.SceneRole, Value = arg }; break;
+                    case "set": step = new() { Action = ActionType.SceneSet, Value = arg }; break;
                     case "obs.stream": step = new() { Action = ActionType.ObsToggleStream }; break;
                     case "obs.record": step = new() { Action = ActionType.ObsToggleRecord }; break;
                     case "obs.mute": step = new() { Action = ActionType.ObsToggleMute, Value = arg }; break;

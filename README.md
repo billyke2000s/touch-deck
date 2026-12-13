@@ -2,7 +2,7 @@
 
 A touchscreen command centre for Windows: stream-deck keys, live widgets and an animated screensaver, on a small HDMI + USB touchscreen. Touching it **doesn't take focus from your game** and **doesn't move your mouse**.
 
-> **Status: v0.3, untested on real hardware.** It was built on Linux for Windows x64. The cross-platform logic tests pass (`tests/LogicTests`). The app itself has **not been run on Windows or with the touchscreen yet**. See [TESTING.md](TESTING.md).
+> **Status: v0.4, untested on real hardware.** It was built on Linux for Windows x64. The cross-platform logic tests pass (`tests/LogicTests`). The app itself has **not been run on Windows or with the touchscreen yet**. See [TESTING.md](TESTING.md).
 
 ## What's in it
 
@@ -11,6 +11,17 @@ A touchscreen command centre for Windows: stream-deck keys, live widgets and an 
 - **Pages:** swipe left or right, with drag-follow. **Folder pages** are opened with a key and closed with Back or a right swipe.
 - **Per-game pages:** a page can say "show me when `cs2` / `FortniteClient-Win64-Shipping` is in front". The deck jumps there and comes back when you leave the game.
 - **Editing:** long-press any tile on the touchscreen, or right-click it with a mouse, and the editor opens on your main monitor. You can drag tiles to move or swap them, and copy and paste them.
+
+### Scene sets and game auto-switching
+- Make a **scene set** per game or overlay pack (Apex, Christmas…) in the **Scenes** tab. For each role (Gameplay, Starting Soon, BRB, Ending, Just Chatting, plus your own), pick the OBS scene by hand. Empty roles use the default set. Each set can have its own transition.
+- **Role keys** follow the active set: one "BRB" key shows Apex BRB while playing Apex and Christmas BRB when the Christmas set is on.
+- **Steam detection:** TouchDeck reads Steam's own running-game status (`HKCU\Software\Valve\Steam\RunningAppID`) [the value name comes from common usage, not official docs]. Non-Steam games are linked by program name.
+- **Auto-switching:**
+  - Launching a linked game activates its set and shows its Gameplay scene. It never interrupts Starting Soon / BRB / Ending.
+  - Closing the game goes back to the default set and your chosen role (or stays).
+  - Optional "only while live".
+  - Experimental: create a Game Capture scene in OBS for a new Steam game.
+- The **OBS scenes** widget shows the active set's roles (plus a set switcher), or every OBS scene live.
 
 ### Keys
 - **Actions:**
@@ -65,7 +76,9 @@ url https://twitch.tv
 media playpause           # next / previous / stop / volumeup / volumedown / mute
 volume 40                 # set PC volume to 40 %
 mic toggle                # mic mute / mic unmute (Windows-wide)
-obs.scene BRB
+obs.scene BRB             # one exact scene
+role BRB                  # the active scene set's BRB scene
+set Christmas             # make a scene set active
 obs.mute Mic/Aux
 obs.stream                # also obs.record
 page next                 # page prev / page 3 / folder 4 / back

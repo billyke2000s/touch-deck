@@ -68,7 +68,7 @@ namespace TouchDeck.UI
                 FaceContent.Children.Add(Wrap200(_muteSlash));
             }
 
-            if (b.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord or ActionType.ObsToggleMute or ActionType.ObsScene or ActionType.MicMute || b.IsToggle)
+            if (b.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord or ActionType.ObsToggleMute or ActionType.ObsScene or ActionType.MicMute or ActionType.SceneRole or ActionType.SceneSet || b.IsToggle)
             {
                 _stateDot = new Ellipse
                 {
@@ -242,6 +242,12 @@ namespace TouchDeck.UI
         void UpdateObsState(ObsClient obs)
         {
             if (Config == null || _stateDot == null || Config.IsToggle) return;
+            if (Config.Action == ActionType.SceneSet)
+            {
+                bool on = string.Equals(Cfg.ActiveSceneSet, Config.Value, StringComparison.OrdinalIgnoreCase);
+                if (on != _active) SetState(on, pulse: false, green: true);
+                return;
+            }
             if (Config.Action == ActionType.MicMute)
             {
                 bool muted = AppHost.Audio.MicMuted;
@@ -254,11 +260,12 @@ namespace TouchDeck.UI
                 ActionType.ObsToggleStream => obs.Streaming,
                 ActionType.ObsToggleRecord => obs.Recording,
                 ActionType.ObsScene => string.Equals(obs.CurrentScene, Config.Value, StringComparison.Ordinal),
+                ActionType.SceneRole => AppHost.Scenes.SceneForRole(Config.Value) is { } sc && sc == obs.CurrentScene,
                 ActionType.ObsToggleMute => obs.InputMuted.TryGetValue(Config.Value, out var m) && m,
                 _ => false,
             };
             if (active == _active) return;
-            SetState(active, pulse: Config.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord, green: Config.Action == ActionType.ObsScene);
+            SetState(active, pulse: Config.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord, green: Config.Action is ActionType.ObsScene or ActionType.SceneRole);
         }
 
         void SetState(bool active, bool pulse, bool green)

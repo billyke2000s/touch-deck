@@ -12,7 +12,7 @@
 - Minecraft ping against a fake server
 - Weather code mapping
 
-Last run: **19/19 passed** (Linux, .NET 8).
+Last run: **35/35 passed** (Linux, .NET 8). New tests cover the scene-set rules, the v0.3 → v0.4 migration and Steam library file parsing.
 
 Everything below needs Windows and hasn't been run yet. Note what fails and include `%APPDATA%\TouchDeck\error.log`.
 
@@ -40,10 +40,18 @@ Everything below needs Windows and hasn't been run yet. Note what fails and incl
    - The key shows a red slash
    - Pressing it again unmutes
    - Muting from Windows itself also updates the key within about a second
-7. **OBS:** connect it. On the Stream page, check the live preview and the LIVE / REC badges. Check that the BRB timer switches scenes.
-8. **Integrations:** add a Web panel (for example Twitch popout chat), Webcam, Weather, Twitch, Minecraft (your server) and Proxmox (with an API token) widget.
-9. **FPS:** start MSI Afterburner / RTSS and a game, and check that the FPS gauge and graph show values.
-10. Restart the PC. Check that TouchDeck starts by itself and doesn't steal focus.
+7. **Scene sets:** connect OBS, then open the **Scenes** tab.
+   - Check that your scenes appear in the dropdowns.
+   - Fill in the Default set, then make an "Apex" set (or any Steam game you own) and link the game with "+ Add".
+   - Launch the game from Steam. Check that the status line shows it, the set switches and OBS goes to its Gameplay scene.
+   - Put up BRB, then launch the game again. Check that BRB stays.
+   - Close the game. Check that OBS goes back to Just Chatting.
+   - Check that the role keys and the OBS scenes widget highlight the live scene.
+   - If nothing happens when Steam runs a game, tell me. The registry value name is the one unverified part.
+8. **OBS:** connect it. On the Stream page, check the live preview and the LIVE / REC badges. Check that the BRB timer switches scenes.
+9. **Integrations:** add a Web panel (for example Twitch popout chat), Webcam, Weather, Twitch, Minecraft (your server) and Proxmox (with an API token) widget.
+10. **FPS:** start MSI Afterburner / RTSS and a game, and check that the FPS gauge and graph show values.
+11. Restart the PC. Check that TouchDeck starts by itself and doesn't steal focus.
 
 ## With the touchscreen
 

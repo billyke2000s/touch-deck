@@ -13,28 +13,28 @@ void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + 
 
 // ---- config, migration, layout ----
 var cfg = new AppConfig(); cfg.Normalize();
-Check(cfg.Pages.Count == 4 && cfg.Version == 3, "fresh config has 4 default pages, version 3");
+Check(cfg.Pages.Count == 5 && cfg.Version == 4, "fresh config has 5 default pages, version 4");
 var tmp = Path.GetTempFileName();
 File.WriteAllText(tmp, ConfigStore.Serialize(cfg));
 var back = ConfigStore.LoadFrom(tmp);
-Check(back.Pages.Count == 4 && back.Pages[2].Buttons.Any(b => b.Widget == WidgetType.Mixer), "JSON round trip keeps widgets");
+Check(back.Pages.Count == 5 && back.Pages[2].Buttons.Any(b => b.Widget == WidgetType.Mixer), "JSON round trip keeps widgets");
 Check(back.Pages[2].Buttons.First(b => b.Widget == WidgetType.Visualizer).Prop("style") == "mirror", "widget props survive round trip");
 
 var v1 = new AppConfig { Version = 1 };
 v1.Pages.Add(new PageConfig { Name = "Mine" });
 v1.Pages[0].Set(new ButtonConfig { Label = "X", Action = ActionType.Hotkey, Value = "F13" }, 0, 0);
-File.WriteAllText(tmp, ConfigStore.Serialize(v1).Replace("\"Version\": 3", "\"Version\": 1"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v1).Replace("\"Version\": 4", "\"Version\": 1"));
 var mig = ConfigStore.LoadFrom(tmp);
-Check(mig.Version == 3 && mig.Pages.Select(p => p.Name).SequenceEqual(new[] { "Mine", "Widgets", "Stream" }), "v0.1 config migrates, keeping user pages");
+Check(mig.Version == 4 && mig.Pages.Select(p => p.Name).SequenceEqual(new[] { "Mine", "Widgets", "Stream", "Scenes" }), "v0.1 config migrates, keeping user pages: " + string.Join(",", mig.Pages.Select(p => p.Name)));
 mig.Normalize();
-Check(mig.Pages.Count == 3, "migration doesn't run twice");
+Check(mig.Pages.Count == 4, "migration doesn't run twice");
 
 // v0.2 → v0.3: default OBS-only "Mute mic" keys become Windows-wide mic mute; custom OBS mutes untouched
 var v2 = new AppConfig { Version = 2 };
 v2.Pages.Add(new PageConfig { Name = "P" });
 v2.Pages[0].Set(new ButtonConfig { Label = "Mute mic", Action = ActionType.ObsToggleMute, Value = "Mic/Aux" }, 0, 0);
 v2.Pages[0].Set(new ButtonConfig { Label = "Mute game", Action = ActionType.ObsToggleMute, Value = "Game Audio" }, 0, 1);
-File.WriteAllText(tmp, ConfigStore.Serialize(v2).Replace("\"Version\": 3", "\"Version\": 2"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v2).Replace("\"Version\": 4", "\"Version\": 2"));
 var m3 = ConfigStore.LoadFrom(tmp);
 Check(m3.Pages[0].Get(0, 0)!.Action == ActionType.MicMute && m3.Pages[0].Get(0, 1)!.Action == ActionType.ObsToggleMute, "v0.2 'Mute mic' key becomes system-wide mic mute; other OBS mutes kept");
 Check(cfg.Pages.SelectMany(p => p.Buttons).Where(b => b.Label == "Mute mic").All(b => b.Action == ActionType.MicMute), "default Mute mic keys use system-wide mute");
@@ -55,6 +55,63 @@ Check(WidgetSchemas.All.Count == Enum.GetValues<WidgetType>().Length, "every wid
 
 File.WriteAllText(tmp, "{ not json");
 try { ConfigStore.LoadFrom(tmp); Check(false, "corrupt import rejected"); } catch { Check(true, "corrupt import rejected"); }
+
+// ---- v0.3 → v0.4: default scene keys become role keys, Scenes page added ----
+var v3 = new AppConfig { Version = 3 };
+v3.Pages.Add(new PageConfig { Name = "Stream" });
+v3.Pages[0].Set(new ButtonConfig { Label = "Gaming", Action = ActionType.ObsScene, Value = "Gaming" }, 0, 0);
+v3.Pages[0].Set(new ButtonConfig { Label = "My scene", Action = ActionType.ObsScene, Value = "Gaming" }, 0, 1);
+File.WriteAllText(tmp, ConfigStore.Serialize(v3).Replace("\"Version\": 4", "\"Version\": 3"));
+var m4 = ConfigStore.LoadFrom(tmp);
+Check(m4.Pages[0].Get(0, 0)!.Action == ActionType.SceneRole && m4.Pages[0].Get(0, 0)!.Value == "Gameplay" && m4.Pages[0].Get(0, 1)!.Action == ActionType.ObsScene,
+      "v0.3 default Gaming key becomes a Gameplay role key; custom scene keys untouched");
+Check(m4.Pages.Any(p => p.Name == "Scenes") && m4.SceneSets.Count == 1 && m4.SceneRoles.Count == 5, "v0.4 adds Scenes page, a Default set and 5 roles");
+
+// ---- scene set rules ----
+AppConfig SceneCfg()
+{
+    var c = new AppConfig(); c.Normalize();
+    c.SceneSets[0].Scenes["Gameplay"] = "Gameplay"; c.SceneSets[0].Scenes["BRB"] = "BRB"; c.SceneSets[0].Scenes["Just Chatting"] = "Just Chatting";
+    c.SceneSets[0].Scenes["Starting Soon"] = "Starting Soon";
+    var apex = new SceneSet { Name = "Apex", SteamGames = { "Apex Legends" } };
+    apex.Scenes["Gameplay"] = "Apex Gameplay"; apex.Scenes["BRB"] = "Apex BRB";
+    var fn = new SceneSet { Name = "Fortnite", Apps = "FortniteClient-Win64-Shipping.exe" };
+    fn.Scenes["Gameplay"] = "Fortnite Gameplay";
+    c.SceneSets.Add(apex); c.SceneSets.Add(fn);
+    return c;
+}
+var sc = SceneCfg();
+var apexGame = new GameInfo("Apex Legends", 1172470, "");
+var d1 = SceneLogic.OnGameStarted(sc, apexGame, "Just Chatting", true);
+Check(d1.ActivateSet == "Apex" && d1.SwitchToScene == "Apex Gameplay", "Apex launch → Apex set + Apex Gameplay");
+var d2 = SceneLogic.OnGameStarted(sc, apexGame, "BRB", true);
+Check(d2.ActivateSet == "Apex" && d2.SwitchToScene == null, "Apex launch while on BRB → set changes, scene not interrupted");
+var d3 = SceneLogic.OnGameStarted(sc, new GameInfo("Rocket League", 252950, ""), "Just Chatting", true);
+Check(d3.ActivateSet == null && d3.SwitchToScene == null, "unlinked game → nothing happens");
+var d4 = SceneLogic.OnGameStarted(sc, new GameInfo("FortniteClient-Win64-Shipping", 0, "FortniteClient-Win64-Shipping"), "Just Chatting", true);
+Check(d4.SwitchToScene == "Fortnite Gameplay", "non-Steam game linked by program name works");
+sc.AutoSwitchOnlyWhenLive = true;
+Check(SceneLogic.OnGameStarted(sc, apexGame, "Just Chatting", false).SwitchToScene == null, "'only while live' respected");
+sc.AutoSwitchOnlyWhenLive = false;
+var d5 = SceneLogic.OnGameStopped(sc, apexGame, "Apex Gameplay", true);
+Check(d5.ActivateSet == "Default" && d5.SwitchToScene == "Just Chatting", "Apex closes → Default set + Just Chatting");
+Check(SceneLogic.OnGameStopped(sc, apexGame, "Apex BRB", true).SwitchToScene == null, "game closes while on BRB → stays on BRB");
+sc.OnGameCloseRole = "";
+Check(SceneLogic.OnGameStopped(sc, apexGame, "Apex Gameplay", true).SwitchToScene == null, "'stay on current scene' option respected");
+Check(SceneLogic.SceneFor(sc, "Apex", "Just Chatting") == "Just Chatting" && SceneLogic.SceneFor(sc, "Apex", "BRB") == "Apex BRB", "empty role falls back to default set");
+
+var sugg = SceneLogic.SuggestScenes(new SceneSet { Name = "Apex" }, new[] { "Apex Gameplay", "Apex BRB", "Fortnite BRB", "Apex Starting Soon", "Just Chatting" }, false);
+Check(sugg["Gameplay"] == "Apex Gameplay" && sugg["BRB"] == "Apex BRB" && sugg["Starting Soon"] == "Apex Starting Soon" && !sugg.ContainsKey("Just Chatting"),
+      "optional 'fill from names' only picks the set's own scenes");
+
+// ---- Steam library files ----
+var vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n}";
+var libs = SteamFiles.ParseLibraryFolders(vdf);
+Check(libs.Count == 2 && libs[1] == @"D:\SteamLibrary", "libraryfolders.vdf parsed: " + string.Join(" | ", libs));
+var acf = "\"AppState\"\n{\n\t\"appid\"\t\t\"1172470\"\n\t\"name\"\t\t\"Apex Legends\"\n\t\"installdir\"\t\t\"Apex Legends\"\n}";
+var man = SteamFiles.ParseManifest(acf);
+Check(man?.AppId == 1172470 && man?.Name == "Apex Legends" && man?.InstallDir == "Apex Legends", "appmanifest parsed");
+Check(SteamFiles.IsTool(228980, "Steamworks Common Redistributables") && !SteamFiles.IsTool(1172470, "Apex Legends"), "Steam tools filtered out");
 
 // ---- Minecraft server list ping against a fake local server ----
 var listener = new TcpListener(IPAddress.Loopback, 0);

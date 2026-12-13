@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0
+- **Scene sets** (you assign everything yourself in the new **Scenes** tab):
+  - Each set says which OBS scene plays each role (Gameplay, Starting Soon, BRB, Ending, Just Chatting, plus any custom roles you add) for one game or overlay pack.
+  - A set can have its own OBS transition.
+  - Roles left empty fall back to the default set.
+- **Role keys:** a "BRB" key shows the active set's BRB scene. There are also keys to switch set.
+- **Steam game detection:** TouchDeck reads Steam's own "game running" status. Non-Steam games are linked by program name.
+- **Auto scene switching:**
+  - A linked game starting activates its set and switches to its Gameplay scene.
+  - It never interrupts Starting Soon / BRB / Ending.
+  - When the game closes, it goes back to the default set and the role you choose (or stays put).
+  - Optional "only while live/recording".
+  - Optional (experimental): create a scene with Game Capture for a new Steam game.
+  - Optionally jumps to the game's deck page too.
+- **OBS scenes widget:** big buttons for the active set's roles plus a set switcher, or every OBS scene loaded live. It updates when you add or rename scenes in OBS.
+- An optional "Fill empty roles from scene names" button. It only runs when you press it.
+- New macro commands: `role BRB`, `set Christmas`.
+- The default scene keys become role keys, and a new **Scenes** page is added (migration keeps your own keys).
+
 ## 0.3.0
 - **Mute mic now mutes your microphone in Windows**, so it's silent for every app (Discord, OBS, games, browsers). It mutes both the default and the default communications mic. The key shows a red slash and border while muted, and stays in sync if you mute some other way.
 - OBS-only muting is still available as "OBS only: mute / unmute a source".

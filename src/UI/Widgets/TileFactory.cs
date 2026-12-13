@@ -23,6 +23,7 @@ namespace TouchDeck.UI.Widgets
             WidgetType.Twitch => new TwitchWidget(row, col),
             WidgetType.Minecraft => new MinecraftWidget(row, col),
             WidgetType.Proxmox => new ProxmoxWidget(row, col),
+            WidgetType.Scenes => new ScenesWidget(row, col),
             _ => new KeyView(row, col),
         };
     }

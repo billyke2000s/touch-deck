@@ -23,6 +23,9 @@ namespace TouchDeck.Services
         public bool Streaming { get; private set; }
         public bool Recording { get; private set; }
         public IReadOnlyDictionary<string, bool> InputMuted => _muted;
+        /// <summary>All scenes in OBS, in the order OBS shows them. Kept up to date while connected.</summary>
+        public IReadOnlyList<string> SceneNames { get; private set; } = Array.Empty<string>();
+        public IReadOnlyList<string> TransitionNames { get; private set; } = Array.Empty<string>();
 
         /// <summary>Raised (on a background thread) whenever any state above changes.</summary>
         public event Action? StateChanged;
@@ -155,6 +158,12 @@ namespace TouchDeck.Services
                     Streaming = data?["outputActive"]?.GetValue<bool>() ?? Streaming; Raise(); break;
                 case "RecordStateChanged":
                     Recording = data?["outputActive"]?.GetValue<bool>() ?? Recording; Raise(); break;
+                case "SceneListChanged":
+                case "SceneCreated":
+                case "SceneRemoved":
+                case "SceneNameChanged":
+                    _ = RefreshScenes();
+                    break;
                 case "InputMuteStateChanged":
                     var name = data?["inputName"]?.GetValue<string>();
                     if (name != null) { _muted[name] = data?["inputMuted"]?.GetValue<bool>() ?? false; Raise(); }
@@ -172,6 +181,9 @@ namespace TouchDeck.Services
                 Streaming = stream?["outputActive"]?.GetValue<bool>() ?? false;
                 var rec = await Request("GetRecordStatus");
                 Recording = rec?["outputActive"]?.GetValue<bool>() ?? false;
+                await RefreshScenes();
+                var tr = await Request("GetSceneTransitionList");
+                TransitionNames = tr?["transitions"]?.AsArray().Select(t => t?["transitionName"]?.GetValue<string>() ?? "").Where(t => t != "").ToList() ?? new List<string>();
                 Raise();
             }
             catch { }
@@ -206,6 +218,31 @@ namespace TouchDeck.Services
             var resp = tcs.Task.Result;
             if (resp?["requestStatus"]?["result"]?.GetValue<bool>() != true) return null;
             return resp["responseData"] ?? new JsonObject();
+        }
+
+        async Task RefreshScenes()
+        {
+            try { SceneNames = await GetSceneNames(); Raise(); } catch { }
+        }
+
+        public Task SetTransition(string name) => Request("SetCurrentSceneTransition", new JsonObject { ["transitionName"] = name });
+
+        /// <summary>Create a scene with a Game Capture source (capturing any fullscreen game) for a new game.
+        /// [The game_capture settings follow OBS's source settings names; not verified against every OBS version.]</summary>
+        public async Task<bool> CreateGameScene(string sceneName, string captureName)
+        {
+            if (SceneNames.Contains(sceneName)) return true;
+            if (await Request("CreateScene", new JsonObject { ["sceneName"] = sceneName }) == null) return false;
+            await Request("CreateInput", new JsonObject
+            {
+                ["sceneName"] = sceneName,
+                ["inputName"] = captureName,
+                ["inputKind"] = "game_capture",
+                ["inputSettings"] = new JsonObject { ["capture_mode"] = "any_fullscreen" },
+                ["sceneItemEnabled"] = true,
+            });
+            await RefreshScenes();
+            return true;
         }
 
         public Task SetScene(string name) => Request("SetCurrentProgramScene", new JsonObject { ["sceneName"] = name });

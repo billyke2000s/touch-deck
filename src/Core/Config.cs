@@ -29,6 +29,8 @@ namespace TouchDeck.Core
         OpenFolder,  // open a folder page (TargetPage)
         Back,        // leave a folder / go back to the previous page
         MicMute,     // mute/unmute the microphone in Windows (every app: Discord, OBS, games…)
+        SceneRole,   // OBS: show the active scene set's scene for a role (Value = role, e.g. "BRB")
+        SceneSet,    // OBS: make a scene set active (Value = set name)
     }
 
     /// <summary>What a cell on the deck is. Keys are 1 widget type; the rest can span several cells.</summary>
@@ -36,6 +38,7 @@ namespace TouchDeck.Core
     {
         Key, NowPlaying, Clock, Sensors, Graph, Mixer, Visualizer,
         ObsPreview, WebPanel, Webcam, Weather, Timer, Photos, Twitch, Minecraft, Proxmox,
+        Scenes,
     }
 
     public enum MediaCommand { PlayPause, Next, Previous, Stop, VolumeUp, VolumeDown, Mute }
@@ -152,7 +155,7 @@ namespace TouchDeck.Core
 
     public sealed class AppConfig
     {
-        public int Version { get; set; } = 3;
+        public int Version { get; set; } = 4;
         public int Rows { get; set; } = 3;
         public int Cols { get; set; } = 6;
         /// <summary>Windows device name of the touchscreen, e.g. \\.\DISPLAY2. Empty = auto-detect.</summary>
@@ -195,6 +198,24 @@ namespace TouchDeck.Core
 
         public List<PageConfig> Pages { get; set; } = new();
 
+        // ---- scene sets (all assigned by hand in the Scenes tab) ----
+        public List<SceneSet> SceneSets { get; set; } = new();
+        public List<string> SceneRoles { get; set; } = new();
+        public string DefaultSceneSet { get; set; } = "Default";
+        /// <summary>The set currently in use (remembered between restarts).</summary>
+        public string ActiveSceneSet { get; set; } = "Default";
+        /// <summary>Switch OBS scenes when a linked game starts / closes.</summary>
+        public bool AutoSceneSwitch { get; set; } = true;
+        public bool AutoSwitchOnlyWhenLive { get; set; } = false;
+        /// <summary>Don't interrupt Starting Soon / BRB / Ending when a game starts or closes.</summary>
+        public bool ProtectBreakScenes { get; set; } = true;
+        /// <summary>Role to switch to when the game closes ("" = stay on the current scene).</summary>
+        public string OnGameCloseRole { get; set; } = "Just Chatting";
+        /// <summary>When a Steam game with no set starts, create a scene + set for it in OBS.</summary>
+        public bool CreateScenesForNewGames { get; set; } = false;
+        /// <summary>Jump to a deck page whose "show when playing" list has the game.</summary>
+        public bool GamePagesFromSteam { get; set; } = true;
+
         [JsonIgnore]
         public string ObsPassword
         {
@@ -235,6 +256,18 @@ namespace TouchDeck.Core
                     if (!Pages.Any(x => x.Name == p.Name)) Pages.Add(p);
                 Version = 2;
             }
+            SceneSets ??= new();
+            SceneRoles ??= new();
+            foreach (var r in SceneLogic.DefaultRoles) if (!SceneRoles.Contains(r, StringComparer.OrdinalIgnoreCase)) SceneRoles.Add(r);
+            if (SceneSets.Count == 0) SceneSets.Add(new SceneSet { Name = "Default" });
+            foreach (var set in SceneSets)
+            {
+                set.Scenes = new Dictionary<string, string>(set.Scenes ?? new(), StringComparer.OrdinalIgnoreCase);
+                set.SteamGames ??= new();
+                set.Apps ??= "";
+            }
+            if (SceneLogic.FindSet(this, DefaultSceneSet) == null) DefaultSceneSet = SceneSets[0].Name;
+            if (SceneLogic.FindSet(this, ActiveSceneSet) == null) ActiveSceneSet = DefaultSceneSet;
             if (Version < 3)
             {
                 // v0.2 → v0.3: the default "Mute mic" keys were OBS-only; make them mute the mic everywhere
@@ -245,6 +278,23 @@ namespace TouchDeck.Core
                         b.Value = "";
                     }
                 Version = 3;
+            }
+            if (Version < 4)
+            {
+                // v0.3 → v0.4: the default per-scene keys become role keys that follow the active scene set
+                var map = new Dictionary<string, string> { ["Gaming"] = "Gameplay", ["BRB"] = "BRB", ["Starting Soon"] = "Starting Soon" };
+                foreach (var b in Pages.SelectMany(p => p.Buttons))
+                    if (b.Action == ActionType.ObsScene && map.TryGetValue(b.Value, out var role)
+                        && (b.Label is "Gaming" or "BRB" or "Starting" or "Scene: Gaming" or "Scene: BRB"))
+                    {
+                        b.Action = ActionType.SceneRole;
+                        b.Value = role;
+                        if (b.Label == "Scene: Gaming") b.Label = "Gameplay";
+                        if (b.Label == "Scene: BRB") b.Label = "BRB";
+                        if (b.Label == "Gaming") b.Label = "Gameplay";
+                    }
+                if (!Pages.Any(x => x.Name == "Scenes")) Pages.Add(Defaults.CreatePages().First(x => x.Name == "Scenes"));
+                Version = 4;
             }
             foreach (var p in Pages)
             {
@@ -283,8 +333,8 @@ namespace TouchDeck.Core
 
                     B(1,0,"Go live","glyph:E714",red,ActionType.ObsToggleStream),
                     B(1,1,"Record","glyph:E7C8",red,ActionType.ObsToggleRecord),
-                    B(1,2,"Scene: Gaming","glyph:E7FC",pink,ActionType.ObsScene,"Gaming"),
-                    B(1,3,"Scene: BRB","glyph:E823",pink,ActionType.ObsScene,"BRB"),
+                    B(1,2,"Gameplay","glyph:E7FC",pink,ActionType.SceneRole,"Gameplay"),
+                    B(1,3,"BRB","glyph:E823",pink,ActionType.SceneRole,"BRB"),
                     B(1,4,"Mute mic","glyph:E720",amber,ActionType.MicMute),
                     B(1,5,"Mute all","glyph:E74F",cyan,ActionType.Media, media: MediaCommand.Mute),
 
@@ -338,14 +388,26 @@ namespace TouchDeck.Core
                     B(0,3,"Go live","glyph:E714",red,ActionType.ObsToggleStream),
                     B(0,4,"Record","glyph:E7C8",red,ActionType.ObsToggleRecord),
                     B(0,5,"Mute mic","glyph:E720",amber,ActionType.MicMute),
-                    B(1,3,"Gaming","glyph:E7FC",pink,ActionType.ObsScene,"Gaming"),
-                    B(1,4,"BRB","glyph:E823",pink,ActionType.ObsScene,"BRB"),
-                    B(1,5,"Starting","glyph:E768",pink,ActionType.ObsScene,"Starting Soon"),
+                    B(1,3,"Gameplay","glyph:E7FC",pink,ActionType.SceneRole,"Gameplay"),
+                    B(1,4,"BRB","glyph:E823",pink,ActionType.SceneRole,"BRB"),
+                    B(1,5,"Starting","glyph:E768",pink,ActionType.SceneRole,"Starting Soon"),
                     W(WidgetType.Timer, 2, 0, 3, 1, ("mode", "brb"), ("minutes", "5")),
                     W(WidgetType.Graph, 2, 3, 3, 1, ("metrics", "cpu,gpu,fps")),
                 }
             };
-            return new List<PageConfig> { main, apps, widgets, stream };
+            var scenes = new PageConfig
+            {
+                Name = "Scenes",
+                Buttons =
+                {
+                    W(WidgetType.Scenes, 0, 0, 6, 2, ("mode", "roles"), ("sets", "true")),
+                    B(2,0,"Go live","glyph:E714",red,ActionType.ObsToggleStream),
+                    B(2,1,"Record","glyph:E7C8",red,ActionType.ObsToggleRecord),
+                    B(2,2,"Mute mic","glyph:E720",amber,ActionType.MicMute),
+                    W(WidgetType.Timer, 2, 3, 3, 1, ("mode", "brb"), ("minutes", "5")),
+                }
+            };
+            return new List<PageConfig> { main, apps, widgets, stream, scenes };
         }
     }
 

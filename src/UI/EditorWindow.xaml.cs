@@ -72,7 +72,9 @@ namespace TouchDeck.UI
                 new Opt(ActionType.OpenUrl, "Open a website"),
                 new Opt(ActionType.Media, "Media / volume"),
                 new Opt(ActionType.MicMute, "Mute microphone (everywhere: Discord, OBS, games…)"),
-                new Opt(ActionType.ObsScene, "OBS: switch scene"),
+                new Opt(ActionType.SceneRole, "OBS: show a role (Gameplay, BRB…) from the active scene set"),
+                new Opt(ActionType.SceneSet, "OBS: switch scene set (Apex, Christmas…)"),
+                new Opt(ActionType.ObsScene, "OBS: switch to one exact scene"),
                 new Opt(ActionType.ObsToggleStream, "OBS: start / stop stream"),
                 new Opt(ActionType.ObsToggleRecord, "OBS: start / stop recording"),
                 new Opt(ActionType.ObsToggleMute, "OBS only: mute / unmute a source"),
@@ -172,6 +174,7 @@ namespace TouchDeck.UI
             UpdateObsStatus();
             AppHost.Obs.StateChanged += OnObsState;
             Closed += (_, _) => AppHost.Obs.StateChanged -= OnObsState;
+            InitScenesTab();
         }
 
         void OnObsState() => Dispatcher.InvokeAsync(UpdateObsStatus);
@@ -192,7 +195,7 @@ namespace TouchDeck.UI
             SelectCell((row, col));
         }
 
-        public void ShowSettingsTab() => Tabs.SelectedIndex = 1;
+        public void ShowSettingsTab() => Tabs.SelectedItem = Tabs.Items.OfType<TabItem>().First(t => (string)t.Header == "Settings");
 
         // ================================================================ pages
         PageConfig CurrentPage => Cfg.Pages[Math.Clamp(_page, 0, Cfg.Pages.Count - 1)];
@@ -485,7 +488,7 @@ namespace TouchDeck.UI
                 ValueBox.Text = b.Action is ActionType.TypeText or ActionType.Launch or ActionType.OpenUrl or ActionType.Macro ? b.Value : "";
                 ArgsBox.Text = b.Args;
                 MediaCombo.SelectedValue = b.Media;
-                ObsNameCombo.Text = b.Action is ActionType.ObsScene or ActionType.ObsToggleMute ? b.Value : "";
+                ObsNameCombo.Text = b.Action is ActionType.ObsScene or ActionType.ObsToggleMute or ActionType.SceneRole or ActionType.SceneSet ? b.Value : "";
                 TargetPageCombo.SelectedIndex = Math.Clamp(b.TargetPage, 0, Cfg.Pages.Count - 1);
                 SwipeVolumeCheck.IsChecked = b.SwipeVolume;
                 ToggleCheck.IsChecked = b.IsToggle;
@@ -528,9 +531,24 @@ namespace TouchDeck.UI
                 _ => "Value",
             };
             MediaPanel.Visibility = a == ActionType.Media ? Visibility.Visible : Visibility.Collapsed;
-            ObsPanel.Visibility = a is ActionType.ObsScene or ActionType.ObsToggleMute ? Visibility.Visible : Visibility.Collapsed;
-            ObsCaption.Text = a == ActionType.ObsScene ? "Scene name" : "Audio source name (e.g. Mic/Aux, Desktop Audio)";
-            ObsHint.Text = AppHost.Obs.Connected ? "Press ↻ to load names from OBS." : "OBS isn't connected — you can still type the exact name.";
+            ObsPanel.Visibility = a is ActionType.ObsScene or ActionType.ObsToggleMute or ActionType.SceneRole or ActionType.SceneSet ? Visibility.Visible : Visibility.Collapsed;
+            ObsCaption.Text = a switch
+            {
+                ActionType.ObsScene => "Scene name",
+                ActionType.SceneRole => "Role (uses whichever scene set is active)",
+                ActionType.SceneSet => "Scene set",
+                _ => "Audio source name (e.g. Mic/Aux, Desktop Audio)",
+            };
+            if (a is ActionType.SceneRole or ActionType.SceneSet)
+            {
+                var keep = ObsNameCombo.Text;
+                bool was = _loading; _loading = true;
+                ObsNameCombo.ItemsSource = a == ActionType.SceneRole ? Cfg.SceneRoles.ToList() : Cfg.SceneSets.Select(x => x.Name).ToList();
+                ObsNameCombo.Text = keep;
+                _loading = was;
+                ObsHint.Text = "Set up scene sets in the Scenes tab.";
+            }
+            else ObsHint.Text = AppHost.Obs.Connected ? "Press ↻ to load names from OBS." : "OBS isn't connected — you can still type the exact name.";
             PagePanel.Visibility = a is ActionType.PageGoTo or ActionType.OpenFolder ? Visibility.Visible : Visibility.Collapsed;
             PageCaption.Text = a == ActionType.OpenFolder ? "Folder page to open (tick \"Folder page\" on that page)" : "Go to page";
             TogglePanel.Visibility = ToggleCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -571,7 +589,7 @@ namespace TouchDeck.UI
                     ActionType.Hotkey => HotkeyBox.Text.Trim(),
                     ActionType.TypeText or ActionType.Macro => ValueBox.Text,
                     ActionType.Launch or ActionType.OpenUrl => ValueBox.Text.Trim(),
-                    ActionType.ObsScene or ActionType.ObsToggleMute => ObsNameCombo.Text.Trim(),
+                    ActionType.ObsScene or ActionType.ObsToggleMute or ActionType.SceneRole or ActionType.SceneSet => ObsNameCombo.Text.Trim(),
                     _ => "",
                 };
                 b.Args = a == ActionType.Launch ? ArgsBox.Text : "";
@@ -768,6 +786,7 @@ namespace TouchDeck.UI
 
         async void ObsRefresh_Click(object sender, RoutedEventArgs e)
         {
+            if (SelectedAction is ActionType.SceneRole or ActionType.SceneSet) { UpdatePanels(); ObsNameCombo.IsDropDownOpen = true; return; }
             if (!AppHost.Obs.Connected) { ObsHint.Text = "OBS isn't connected. Check the Settings tab."; return; }
             var names = SelectedAction == ActionType.ObsScene ? await AppHost.Obs.GetSceneNames() : await AppHost.Obs.GetInputNames();
             var text = ObsNameCombo.Text;

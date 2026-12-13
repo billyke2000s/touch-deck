@@ -46,7 +46,7 @@
               <DockPanel Margin="0,8,0,0">
                 <TextBlock DockPanel.Dock="Left" Text="Show this page when playing:" VerticalAlignment="Center" Foreground="{StaticResource FgMuted}" Margin="0,0,8,0"/>
                 <ComboBox x:Name="RunningAppsCombo" DockPanel.Dock="Right" Width="190" Margin="6,0,0,0" DropDownOpened="RunningAppsCombo_DropDownOpened" SelectionChanged="RunningAppsCombo_SelectionChanged"/>
-                <TextBox x:Name="AutoAppsBox" TextChanged="PageOptions_Changed" ToolTip="Program names, comma separated, e.g. cs2, FortniteClient-Win64-Shipping"/>
+                <TextBox x:Name="AutoAppsBox" TextChanged="PageOptions_Changed" ToolTip="Steam game names (e.g. Apex Legends) or program names, comma separated (e.g. cs2, FortniteClient-Win64-Shipping)"/>
               </DockPanel>
             </StackPanel>
             <TextBlock DockPanel.Dock="Bottom" Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,10,0,0"
@@ -170,6 +170,92 @@
                   <Button Content="Paste" Click="Paste_Click" Margin="0,0,6,6"/>
                   <Button Content="Clear" Style="{StaticResource DangerButton}" Click="Clear_Click" Margin="0,0,6,6"/>
                 </WrapPanel>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+        </Grid>
+      </TabItem>
+
+      <!-- ======================= SCENES ======================= -->
+      <TabItem Header="Scenes">
+        <Grid Margin="12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="330"/>
+            <ColumnDefinition Width="16"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <Border Background="{StaticResource PanelBg}" CornerRadius="12" Padding="16,6,16,16">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel>
+                <TextBlock Text="Scene sets" Style="{StaticResource SectionTitle}"/>
+                <TextBlock Foreground="{StaticResource FgMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8"
+                           Text="A set = which OBS scene to show for Gameplay, BRB, etc. Make one per game or overlay pack (e.g. Apex, Christmas)."/>
+                <ListBox x:Name="SetList" Height="170" SelectionChanged="SetList_SelectionChanged"/>
+                <WrapPanel Margin="0,8,0,0">
+                  <Button Content="+ Add set" Click="AddSet_Click" Margin="0,0,6,6"/>
+                  <Button Content="Rename" Click="RenameSet_Click" Margin="0,0,6,6"/>
+                  <Button Content="Make default" Click="DefaultSet_Click" Margin="0,0,6,6"/>
+                  <Button Content="Use now" Click="ActivateSet_Click" Margin="0,0,6,6"/>
+                  <Button Content="Delete" Style="{StaticResource DangerButton}" Click="DeleteSet_Click" Margin="0,0,6,6"/>
+                </WrapPanel>
+
+                <TextBlock Text="Automatic switching" Style="{StaticResource SectionTitle}"/>
+                <CheckBox x:Name="AutoSwitchCheck" Content="Switch scenes when a linked game starts" Click="SceneSetting_Changed"/>
+                <CheckBox x:Name="OnlyLiveCheck" Content="Only while streaming or recording" Click="SceneSetting_Changed"/>
+                <CheckBox x:Name="ProtectCheck" Content="Never interrupt Starting Soon / BRB / Ending" Click="SceneSetting_Changed"/>
+                <CheckBox x:Name="GamePagesCheck" Content="Also jump to the deck page set for that game" Click="SceneSetting_Changed"/>
+                <TextBlock Text="When the game closes" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="CloseRoleCombo" SelectionChanged="SceneSetting_Changed"/>
+                <CheckBox x:Name="CreateScenesCheck" Content="New Steam game with no set: create a scene for it in OBS (experimental)" Click="SceneSetting_Changed"/>
+
+                <TextBlock Text="Roles" Style="{StaticResource SectionTitle}"/>
+                <TextBlock x:Name="RolesText" Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,4,0,6"/>
+                <WrapPanel>
+                  <Button Content="+ Add role" Click="AddRole_Click" Margin="0,0,6,6"/>
+                  <Button Content="Remove role" Click="RemoveRole_Click" Margin="0,0,6,6"/>
+                </WrapPanel>
+
+                <TextBlock Text="Status" Style="{StaticResource SectionTitle}"/>
+                <TextBlock x:Name="GameStatusText" Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+
+          <Border Grid.Column="2" Background="{StaticResource PanelBg}" CornerRadius="12" Padding="20,6,20,16">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="SetPanel" MaxWidth="720" HorizontalAlignment="Left">
+                <TextBlock x:Name="SetTitle" Style="{StaticResource SectionTitle}" FontSize="20"/>
+                <TextBlock x:Name="SetSubtitle" Foreground="{StaticResource FgMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+
+                <TextBlock Text="Which OBS scene for each role" Style="{StaticResource SectionTitle}"/>
+                <Grid x:Name="RoleGrid" Margin="0,6,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="*"/>
+                  </Grid.ColumnDefinitions>
+                </Grid>
+                <WrapPanel Margin="0,10,0,0">
+                  <Button Content="↻ Reload scenes from OBS" Click="ReloadObsScenes_Click" Margin="0,0,8,6"/>
+                  <Button Content="Fill empty roles from scene names" Click="FillFromNames_Click" Margin="0,0,8,6" ToolTip="Optional helper: only fills roles you left empty, using the scene names. You can change anything it picks."/>
+                </WrapPanel>
+                <TextBlock x:Name="ObsScenesHint" Foreground="{StaticResource FgMuted}" FontSize="12" TextWrapping="Wrap"/>
+
+                <TextBlock Text="Transition while this set is active" Style="{StaticResource Caption}"/>
+                <ComboBox x:Name="TransitionCombo" IsEditable="True" TextBoxBase.TextChanged="Transition_Changed" SelectionChanged="Transition_Changed"/>
+
+                <TextBlock Text="Games that use this set" Style="{StaticResource SectionTitle}"/>
+                <TextBlock Text="Steam games" Style="{StaticResource Caption}"/>
+                <ListBox x:Name="SteamGamesList" Height="110"/>
+                <DockPanel Margin="0,6,0,0">
+                  <Button DockPanel.Dock="Right" Content="Remove" Margin="6,0,0,0" Click="RemoveSteamGame_Click"/>
+                  <Button DockPanel.Dock="Right" Content="+ Add" Margin="6,0,0,0" Click="AddSteamGame_Click"/>
+                  <ComboBox x:Name="SteamGameCombo" IsEditable="True" DropDownOpened="SteamGameCombo_DropDownOpened"/>
+                </DockPanel>
+                <TextBlock Text="Other games (Epic, EA, Battle.net…): program names, comma separated" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                <DockPanel>
+                  <ComboBox x:Name="SetRunningAppsCombo" DockPanel.Dock="Right" Width="190" Margin="6,0,0,0" DropDownOpened="SetRunningAppsCombo_DropDownOpened" SelectionChanged="SetRunningAppsCombo_SelectionChanged"/>
+                  <TextBox x:Name="SetAppsBox" TextChanged="SetApps_Changed"/>
+                </DockPanel>
               </StackPanel>
             </ScrollViewer>
           </Border>
