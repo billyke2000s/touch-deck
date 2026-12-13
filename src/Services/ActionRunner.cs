@@ -14,7 +14,10 @@ namespace TouchDeck.Services
 
         public event Action<string>? Message;  // short feedback text for the deck
         public event Action? NextPage, PreviousPage, ShowAmbient;
-        public event Action<int>? GoToPage;
+        public event Action<int>? GoToPage, OpenFolder;
+        public event Action? Back;
+
+        public void Report(string message) => Message?.Invoke(message);
 
         public ActionRunner(ObsClient obs, MediaService media)
         {
@@ -78,6 +81,9 @@ namespace TouchDeck.Services
                     case ActionType.PagePrevious: PreviousPage?.Invoke(); break;
                     case ActionType.PageGoTo: GoToPage?.Invoke(b.TargetPage); break;
                     case ActionType.ShowAmbient: ShowAmbient?.Invoke(); break;
+                    case ActionType.Macro: await MacroRunner.RunAsync(b.Value, this); break;
+                    case ActionType.OpenFolder: OpenFolder?.Invoke(b.TargetPage); break;
+                    case ActionType.Back: Back?.Invoke(); break;
                 }
             }
             catch (Exception ex)

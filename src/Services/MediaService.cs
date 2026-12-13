@@ -124,6 +124,42 @@ namespace TouchDeck.Services
             Core.InputSender.SendMedia(Core.MediaCommand.PlayPause);
         }
 
+        public async Task NextAsync()
+        {
+            try { var s = _manager?.GetCurrentSession(); if (s != null && await s.TrySkipNextAsync()) return; } catch { }
+            Core.InputSender.SendMedia(Core.MediaCommand.Next);
+        }
+
+        public async Task PreviousAsync()
+        {
+            try { var s = _manager?.GetCurrentSession(); if (s != null && await s.TrySkipPreviousAsync()) return; } catch { }
+            Core.InputSender.SendMedia(Core.MediaCommand.Previous);
+        }
+
+        /// <summary>Jump to a position in the current track (not every app supports this).</summary>
+        public async Task SeekAsync(TimeSpan position)
+        {
+            try
+            {
+                var s = _manager?.GetCurrentSession();
+                if (s == null) return;
+                var tl = s.GetTimelineProperties();
+                var target = tl.StartTime + position;
+                if (await s.TryChangePlaybackPositionAsync(target.Ticks))
+                {
+                    // reflect immediately; the next poll corrects it
+                    var c = Current;
+                    Current = new NowPlaying
+                    {
+                        Title = c.Title, Artist = c.Artist, Album = c.Album, Source = c.Source, IsPlaying = c.IsPlaying,
+                        Position = position, Duration = c.Duration, PositionTakenAt = DateTimeOffset.Now, Art = c.Art, ArtTiny = c.ArtTiny,
+                    };
+                    Changed?.Invoke();
+                }
+            }
+            catch { }
+        }
+
         static async Task<(BitmapSource?, BitmapSource?)> LoadArt(GlobalSystemMediaTransportControlsSessionMediaProperties? props)
         {
             if (props?.Thumbnail == null) return (null, null);

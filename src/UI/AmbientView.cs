@@ -22,14 +22,45 @@ namespace TouchDeck.UI
         static readonly Color VramColor = Color.FromRgb(0x2E, 0xD4, 0x7A);
 
         AppConfig _cfg;
-        readonly Canvas _blobs = new() { Width = 1200, Height = 600 };
-        readonly List<(TranslateTransform t, double dx, double dy, double secs)> _blobMotion = new();
+        readonly AuroraBackground _aurora;
         readonly Image _artBackdrop = new() { Stretch = Stretch.UniformToFill, Opacity = 0 };
+        readonly Grid _photosBackdrop = new() { Visibility = Visibility.Collapsed };
         readonly Rectangle _dim = new() { Fill = Brushes.Black, IsHitTestVisible = false };
         readonly Grid _dashboard = new() { Width = 1200, Height = 600 };
         readonly Grid _nowPlaying = new() { Width = 1200, Height = 600 };
         readonly Grid _clockOnly = new() { Width = 1200, Height = 600 };
+        readonly Grid _visual = new() { Width = 1200, Height = 600 };
+        readonly Grid _sensors = new() { Width = 1200, Height = 600 };
+        readonly Grid _photos = new() { Width = 1200, Height = 600 };
         bool _running;
+
+        // cycle mode
+        AmbientStyle _cycleCurrent = AmbientStyle.Dashboard;
+        DateTime _cycleChanged = DateTime.Now;
+        AmbientStyle? _shownStyle;
+
+        // weather line
+        TextBlock _dWeather = null!;
+        DateTime _weatherAt = DateTime.MinValue;
+
+        // visualiser style
+        VisualizerCanvasHost _viz = null!;
+        TextBlock _vTitle = null!, _vArtist = null!, _vClock = null!;
+        Image _vArt = null!;
+        TextBlock _vArtPlaceholder = null!;
+        bool _capturing;
+
+        // sensors style
+        readonly Dictionary<string, (RingGauge g, TextBlock value, TextBlock sub)> _bigGauges = new();
+        TextBlock _sClock = null!, _sNet = null!, _sFpsApp = null!;
+
+        // photos style
+        readonly Image _pA = new() { Stretch = Stretch.UniformToFill }, _pB = new() { Stretch = Stretch.UniformToFill, Opacity = 0 };
+        bool _pShowA = true;
+        DateTime _pChanged = DateTime.MinValue;
+        int _pIndex = -1;
+        readonly Random _rng = new();
+        TextBlock _pClock = null!, _pDate = null!, _pMedia = null!, _pEmpty = null!;
 
         // dashboard parts
         TextBlock _dClock = null!, _dSeconds = null!, _dDate = null!, _dTitle = null!, _dArtist = null!, _dSource = null!, _dPos = null!, _dDur = null!, _dNet = null!;
@@ -55,8 +86,9 @@ namespace TouchDeck.UI
             ClipToBounds = true;
             RenderOptions.SetBitmapScalingMode(_artBackdrop, BitmapScalingMode.HighQuality); // a tiny image stretched = free blur
 
-            BuildBlobs();
-            Children.Add(new Viewbox { Child = _blobs, Stretch = Stretch.UniformToFill });
+            _aurora = new AuroraBackground(Theme.Accent(cfg), CpuColor, RamColor);
+            Children.Add(_aurora);
+            Children.Add(_photosBackdrop);
             Children.Add(_artBackdrop);
             Children.Add(new Rectangle
             {
@@ -66,10 +98,11 @@ namespace TouchDeck.UI
             BuildDashboard();
             BuildNowPlaying();
             BuildClock();
+            BuildVisualizer();
+            BuildSensors();
+            BuildPhotos();
             var layers = new Grid();
-            layers.Children.Add(_dashboard);
-            layers.Children.Add(_nowPlaying);
-            layers.Children.Add(_clockOnly);
+            foreach (var l in new[] { _dashboard, _nowPlaying, _clockOnly, _visual, _sensors, _photos }) layers.Children.Add(l);
             Children.Add(new Viewbox { Child = layers, Stretch = Stretch.Uniform });
             Children.Add(_dim);
             ApplyConfig(cfg);
@@ -87,27 +120,6 @@ namespace TouchDeck.UI
             Foreground = Theme.Brush(Theme.WithAlpha(color ?? Colors.White, alpha)),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-
-        void BuildBlobs()
-        {
-            var accent = Theme.Accent(_cfg);
-            (Color c, double x, double y, double r, double dx, double dy, double s)[] blobs =
-            {
-                (accent, 120, -80, 420, 220, 120, 26),
-                (CpuColor, 760, 260, 380, -260, -140, 31),
-                (RamColor, 420, 340, 300, 180, -160, 23),
-            };
-            foreach (var b in blobs)
-            {
-                var brush = new RadialGradientBrush(Theme.WithAlpha(b.c, 110), Theme.WithAlpha(b.c, 0));
-                var e = new Ellipse { Width = b.r * 2, Height = b.r * 2, Fill = brush };
-                var t = new TranslateTransform();
-                e.RenderTransform = t;
-                Canvas.SetLeft(e, b.x - b.r / 2); Canvas.SetTop(e, b.y - b.r / 2);
-                _blobs.Children.Add(e);
-                _blobMotion.Add((t, b.dx, b.dy, b.s));
-            }
-        }
 
         static Border Card(UIElement child, double radius = 28) => new()
         {
@@ -167,6 +179,11 @@ namespace TouchDeck.UI
             _dDate.Margin = new Thickness(6, 186, 0, 0);
             _dDate.VerticalAlignment = VerticalAlignment.Top;
             left.Children.Add(_dDate);
+            _dWeather = T(26, FontWeights.Normal, 200);
+            _dWeather.FontFamily = new FontFamily("Segoe UI Emoji, Segoe UI Variable Display, Segoe UI");
+            _dWeather.Margin = new Thickness(6, 232, 0, 0);
+            _dWeather.VerticalAlignment = VerticalAlignment.Top;
+            left.Children.Add(_dWeather);
 
             var np = new Grid { Margin = new Thickness(20) };
             np.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(176) });
@@ -277,44 +294,165 @@ namespace TouchDeck.UI
             _clockOnly.Children.Add(sp);
         }
 
+        void BuildVisualizer()
+        {
+            _viz = new VisualizerCanvasHost(Theme.Accent(_cfg), CpuColor) { Margin = new Thickness(40, 230, 40, 30) };
+            _visual.Children.Add(_viz);
+            var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(44, 36, 0, 0), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
+            var art = ArtFrame(160, out _vArt, out _vArtPlaceholder);
+            head.Children.Add(art);
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0), Width = 620 };
+            _vTitle = T(44, FontWeights.Bold);
+            _vArtist = T(28, FontWeights.Normal, 200);
+            info.Children.Add(_vTitle); info.Children.Add(_vArtist);
+            head.Children.Add(info);
+            _visual.Children.Add(head);
+            _vClock = T(54, FontWeights.SemiBold, 220);
+            _vClock.HorizontalAlignment = HorizontalAlignment.Right; _vClock.VerticalAlignment = VerticalAlignment.Top; _vClock.Margin = new Thickness(0, 30, 44, 0);
+            _visual.Children.Add(_vClock);
+        }
+
+        void BuildSensors()
+        {
+            var grid = new UniformGrid { Columns = 3, Rows = 2, Margin = new Thickness(40, 90, 40, 60) };
+            foreach (var key in new[] { "cpu", "gpu", "gputemp", "ram", "vram", "fps" })
+            {
+                var (label, color, _, _) = Widgets.Metrics.Info[key];
+                var cell = new Grid();
+                var g = new RingGauge { Width = 190, Height = 190, Color = color, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                cell.Children.Add(g);
+                var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                var val = T(46, FontWeights.Bold); val.HorizontalAlignment = HorizontalAlignment.Center;
+                var sub = T(16, FontWeights.Normal, 160); sub.HorizontalAlignment = HorizontalAlignment.Center;
+                sp.Children.Add(val); sp.Children.Add(sub);
+                cell.Children.Add(sp);
+                var lbl = T(20, FontWeights.SemiBold, 255, color); lbl.Text = label;
+                lbl.HorizontalAlignment = HorizontalAlignment.Center; lbl.VerticalAlignment = VerticalAlignment.Bottom; lbl.Margin = new Thickness(0, 0, 0, 2);
+                cell.Children.Add(lbl);
+                grid.Children.Add(cell);
+                _bigGauges[key] = (g, val, sub);
+            }
+            _sensors.Children.Add(grid);
+            _sClock = T(44, FontWeights.SemiBold, 220);
+            _sClock.HorizontalAlignment = HorizontalAlignment.Right; _sClock.VerticalAlignment = VerticalAlignment.Top; _sClock.Margin = new Thickness(0, 24, 44, 0);
+            _sensors.Children.Add(_sClock);
+            var title = T(24, FontWeights.Bold, 200); title.Text = "SYSTEM";
+            title.Margin = new Thickness(44, 34, 0, 0); title.VerticalAlignment = VerticalAlignment.Top;
+            _sensors.Children.Add(title);
+            _sNet = T(20, FontWeights.Normal, 170);
+            _sNet.HorizontalAlignment = HorizontalAlignment.Center; _sNet.VerticalAlignment = VerticalAlignment.Bottom; _sNet.Margin = new Thickness(0, 0, 0, 22);
+            _sensors.Children.Add(_sNet);
+            _sFpsApp = T(18, FontWeights.Normal, 150);
+            _sFpsApp.HorizontalAlignment = HorizontalAlignment.Right; _sFpsApp.VerticalAlignment = VerticalAlignment.Bottom; _sFpsApp.Margin = new Thickness(0, 0, 44, 22);
+            _sensors.Children.Add(_sFpsApp);
+        }
+
+        void BuildPhotos()
+        {
+            RenderOptions.SetBitmapScalingMode(_pA, BitmapScalingMode.HighQuality);
+            RenderOptions.SetBitmapScalingMode(_pB, BitmapScalingMode.HighQuality);
+            _photosBackdrop.Children.Add(_pA);
+            _photosBackdrop.Children.Add(_pB);
+            _photosBackdrop.Children.Add(new Rectangle { Fill = new LinearGradientBrush(new GradientStopCollection { new(Color.FromArgb(0, 0, 0, 0), 0.5), new(Color.FromArgb(170, 0, 0, 0), 1) }, 90) });
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(48, 0, 0, 34) };
+            _pClock = T(120, FontWeights.Bold);
+            _pClock.Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 0, Opacity = 0.7 };
+            _pDate = T(30, FontWeights.Normal, 220);
+            _pMedia = T(22, FontWeights.Normal, 190);
+            sp.Children.Add(_pClock); sp.Children.Add(_pDate); sp.Children.Add(_pMedia);
+            _photos.Children.Add(sp);
+            _pEmpty = T(24, FontWeights.Normal, 170);
+            _pEmpty.Text = "Pick a photo folder in Settings → Screensaver";
+            _pEmpty.HorizontalAlignment = HorizontalAlignment.Center; _pEmpty.VerticalAlignment = VerticalAlignment.Center;
+            _photos.Children.Add(_pEmpty);
+        }
+
+        void NextPhoto()
+        {
+            _pChanged = DateTime.Now;
+            var files = PhotoFiles();
+            _pEmpty.Visibility = files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (files.Count == 0) return;
+            _pIndex = files.Count == 1 ? 0 : (_pIndex + 1 + _rng.Next(files.Count - 1)) % files.Count;
+            var img = Theme.LoadImage(files[_pIndex], 2200);
+            if (img == null) return;
+            var show = _pShowA ? _pA : _pB;
+            var hide = _pShowA ? _pB : _pA;
+            _pShowA = !_pShowA;
+            show.Source = img;
+            Theme.Animate(show, OpacityProperty, 1, 1500, _cfg.Animations);
+            Theme.Animate(hide, OpacityProperty, 0, 1500, _cfg.Animations);
+        }
+
+        async void UpdateWeather()
+        {
+            if (string.IsNullOrWhiteSpace(_cfg.WeatherCity)) { _dWeather.Text = ""; return; }
+            if ((DateTime.Now - _weatherAt).TotalMinutes < 10 && _dWeather.Text.Length > 0) return;
+            _weatherAt = DateTime.Now;
+            try
+            {
+                var w = await WeatherService.GetAsync(_cfg.WeatherCity, _cfg.Fahrenheit);
+                if (w == null) return;
+                var (sym, text) = WeatherService.Describe(w.Code, w.IsDay);
+                _dWeather.Text = $"{sym}  {w.Temp:0}{w.Unit} · {text} · {w.Place}";
+            }
+            catch { }
+        }
+
         // ---- lifecycle ----
-        public void Start()
+        /// <summary>Start/stop background animation and audio capture (stopped = costs nothing while you game).</summary>
+        public void SetActive(bool active)
         {
-            if (_running) return;
-            _running = true;
-            if (_cfg.Animations != AnimationLevel.Full) return;
-            foreach (var (t, dx, dy, secs) in _blobMotion)
+            _running = active;
+            if (active) _aurora.Start(_cfg.Animations);
+            else
             {
-                var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
-                var ax = new DoubleAnimation(0, dx, TimeSpan.FromSeconds(secs)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
-                var ay = new DoubleAnimation(0, dy, TimeSpan.FromSeconds(secs * 0.77)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
-                Timeline.SetDesiredFrameRate(ax, 24);
-                Timeline.SetDesiredFrameRate(ay, 24);
-                t.BeginAnimation(TranslateTransform.XProperty, ax);
-                t.BeginAnimation(TranslateTransform.YProperty, ay);
+                _aurora.Stop();
+                _viz.Canvas.Stop();
+                if (_capturing) { AppHost.Audio.ReleaseCapture(); _capturing = false; }
+                _shownStyle = null;
             }
         }
 
-        /// <summary>Stop background animations so the hidden screensaver costs nothing while you game.</summary>
-        public void Stop()
-        {
-            _running = false;
-            foreach (var (t, _, _, _) in _blobMotion)
-            {
-                t.BeginAnimation(TranslateTransform.XProperty, null);
-                t.BeginAnimation(TranslateTransform.YProperty, null);
-            }
-        }
-
-        public void Update(StatsSnapshot s, NowPlaying np, DateTime now)
+        AmbientStyle PickStyle(NowPlaying np)
         {
             var style = _cfg.AmbientStyle;
-            if (style == AmbientStyle.Auto) style = np.HasMedia && np.IsPlaying ? AmbientStyle.NowPlaying : AmbientStyle.Dashboard;
-            _dashboard.Visibility = style == AmbientStyle.Dashboard ? Visibility.Visible : Visibility.Collapsed;
-            _nowPlaying.Visibility = style == AmbientStyle.NowPlaying ? Visibility.Visible : Visibility.Collapsed;
-            _clockOnly.Visibility = style == AmbientStyle.Clock ? Visibility.Visible : Visibility.Collapsed;
+            if (style == AmbientStyle.Auto) return np.HasMedia && np.IsPlaying ? AmbientStyle.NowPlaying : AmbientStyle.Dashboard;
+            if (style != AmbientStyle.Cycle) return style;
+            if ((DateTime.Now - _cycleChanged).TotalSeconds >= _cfg.CycleSeconds || _shownStyle == null)
+            {
+                var options = new List<AmbientStyle> { AmbientStyle.Dashboard, AmbientStyle.Sensors, AmbientStyle.Clock };
+                if (np.HasMedia) { options.Add(AmbientStyle.NowPlaying); options.Add(AmbientStyle.Visualizer); }
+                if (PhotoFiles().Count > 0) options.Add(AmbientStyle.Photos);
+                int i = options.IndexOf(_cycleCurrent);
+                _cycleCurrent = options[(i + 1) % options.Count];
+                _cycleChanged = DateTime.Now;
+            }
+            return _cycleCurrent;
+        }
 
-            SetBackdrop(style == AmbientStyle.NowPlaying ? np.ArtTiny : null);
+        List<string> PhotoFiles() => Widgets.PhotosWidget.ListFolder(_cfg.PhotosFolder);
+
+        public void Update(LiveContext c)
+        {
+            var s = c.Stats; var np = c.Media; var now = c.Now;
+            var style = PickStyle(np);
+            if (style != _shownStyle)
+            {
+                foreach (var (layer, st) in new[] { (_dashboard, AmbientStyle.Dashboard), (_nowPlaying, AmbientStyle.NowPlaying), (_clockOnly, AmbientStyle.Clock),
+                                                    (_visual, AmbientStyle.Visualizer), (_sensors, AmbientStyle.Sensors), (_photos, AmbientStyle.Photos) })
+                {
+                    layer.Visibility = st == style ? Visibility.Visible : Visibility.Collapsed;
+                    if (st == style && _shownStyle != null && _cfg.Animations != AnimationLevel.Off) { layer.Opacity = 0; Theme.Animate(layer, OpacityProperty, 1, 700, _cfg.Animations); }
+                }
+                bool wantViz = style == AmbientStyle.Visualizer && _running;
+                if (wantViz && !_capturing) { AppHost.Audio.AcquireCapture(); _capturing = true; _viz.Canvas.Start(); }
+                if (!wantViz && _capturing) { _viz.Canvas.Stop(); AppHost.Audio.ReleaseCapture(); _capturing = false; }
+                _photosBackdrop.Visibility = style == AmbientStyle.Photos ? Visibility.Visible : Visibility.Collapsed;
+                _shownStyle = style;
+            }
+
+            SetBackdrop(style is AmbientStyle.NowPlaying or AmbientStyle.Visualizer ? np.ArtTiny : null);
             string clock = Theme.Clock(now, _cfg.Clock24h);
             string date = now.ToString("dddd d MMMM");
             double ratio = np.Duration.TotalSeconds > 0 ? Math.Clamp(np.LivePosition.TotalSeconds / np.Duration.TotalSeconds, 0, 1) : 0;
@@ -326,6 +464,7 @@ namespace TouchDeck.UI
                     _dClock.Text = clock;
                     _dSeconds.Text = now.ToString("ss");
                     _dDate.Text = date;
+                    UpdateWeather();
                     SetArt(_dArt, _dArtPlaceholder, np.Art);
                     _dSource.Text = np.HasMedia ? (np.IsPlaying ? "NOW PLAYING" : "PAUSED") + (np.Source != "" ? " · " + np.Source.ToUpperInvariant() : "") : "MUSIC";
                     _dTitle.Text = np.HasMedia ? np.Title : "Nothing playing";
@@ -354,6 +493,36 @@ namespace TouchDeck.UI
                     Theme.Animate(_nBar, WidthProperty, 560 * ratio, 900, lvl, new LinearEase());
                     _nClock.Text = clock;
                     _nStats.Text = $"CPU {s.Cpu:0}%   ·   GPU {(s.Gpu < 0 ? "n/a" : $"{s.Gpu:0}%")}{(s.GpuTemp >= 0 ? $" {s.GpuTemp:0}°C" : "")}   ·   RAM {s.Ram:0}%";
+                    break;
+
+                case AmbientStyle.Visualizer:
+                    SetArt(_vArt, _vArtPlaceholder, np.Art);
+                    _vTitle.Text = np.HasMedia ? np.Title : "Nothing playing";
+                    _vArtist.Text = np.HasMedia ? np.Artist : "Play some music";
+                    _vClock.Text = clock;
+                    break;
+
+                case AmbientStyle.Sensors:
+                    foreach (var key in _bigGauges.Keys)
+                    {
+                        var (g, val, sub) = _bigGauges[key];
+                        var (v, text, subText) = Widgets.Metrics.Read(key, c);
+                        double max = Widgets.Metrics.Info[key].Max;
+                        g.Unknown = v < 0;
+                        g.SetAnimated(Math.Max(0, v) / max * 100, lvl);
+                        val.Text = text;
+                        sub.Text = subText;
+                    }
+                    _sClock.Text = clock;
+                    _sNet.Text = $"↓ {StatsService.FormatRate(s.NetDownBps)}   ↑ {StatsService.FormatRate(s.NetUpBps)}";
+                    _sFpsApp.Text = c.Fps != null && c.Fps.Fps >= 0 && c.Fps.App != "" ? "FPS: " + c.Fps.App : "";
+                    break;
+
+                case AmbientStyle.Photos:
+                    _pClock.Text = clock;
+                    _pDate.Text = date;
+                    _pMedia.Text = np.HasMedia ? $"{(np.IsPlaying ? "▶" : "❚❚")}  {np.Title} — {np.Artist}" : "";
+                    if ((DateTime.Now - _pChanged).TotalSeconds >= 12) NextPhoto();
                     break;
 
                 case AmbientStyle.Clock:
@@ -390,6 +559,18 @@ namespace TouchDeck.UI
             if (_artBackdrop.Source == art) return;
             _artBackdrop.Source = art;
             Theme.Animate(_artBackdrop, OpacityProperty, art == null ? 0 : 0.6, 900, _cfg.Animations);
+        }
+    
+    }
+
+    /// <summary>Holds a visualiser canvas (bars) for the screensaver.</summary>
+    public sealed class VisualizerCanvasHost : Grid
+    {
+        public Widgets.VisualizerCanvas Canvas { get; }
+        public VisualizerCanvasHost(Color a, Color b)
+        {
+            Canvas = new Widgets.VisualizerCanvas { Bands = 64, Gain = 1.3f, Mode = "bars", ColorA = a, ColorB = b };
+            Children.Add(Canvas);
         }
     }
 }

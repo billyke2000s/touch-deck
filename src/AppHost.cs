@@ -16,19 +16,25 @@ namespace TouchDeck
         public static ObsClient Obs { get; } = new();
         public static MediaService Media { get; } = new();
         public static StatsService Stats { get; private set; } = null!;
+        public static AudioService Audio { get; private set; } = null!;
+        public static FpsService Fps { get; } = new();
         public static ActionRunner Runner { get; private set; } = null!;
         public static DeckWindow? Deck { get; private set; }
         public static EditorWindow? Editor { get; private set; }
 
-        static DispatcherTimer? _saveTimer;
+        static DispatcherTimer? _saveTimer, _rebuildTimer;
 
         public static void Init(AppConfig cfg)
         {
             Config = cfg;
             Stats = new StatsService();
+            Audio = new AudioService();
             Runner = new ActionRunner(Obs, Media);
             _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
             _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveNow(); };
+            // typing in the editor changes the config on every key press; rebuild the deck once typing pauses
+            _rebuildTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _rebuildTimer.Tick += (_, _) => { _rebuildTimer.Stop(); Deck?.Rebuild(); };
             ApplyObsSettings();
         }
 
@@ -38,8 +44,15 @@ namespace TouchDeck
             Config.Normalize();
             _saveTimer?.Stop();
             _saveTimer?.Start();
-            if (recreateDeck) RecreateDeck();
-            else Deck?.Rebuild();
+            if (recreateDeck) { _rebuildTimer?.Stop(); RecreateDeck(); }
+            else { _rebuildTimer?.Stop(); _rebuildTimer?.Start(); }
+        }
+
+        /// <summary>Save soon without rebuilding the deck (e.g. a toggle key changed state).</summary>
+        public static void ScheduleSave()
+        {
+            _saveTimer?.Stop();
+            _saveTimer?.Start();
         }
 
         public static void SaveNow()

@@ -113,6 +113,7 @@ namespace TouchDeck
             AppHost.SaveNow();
             AppHost.Obs.Stop();
             AppHost.Stats.Dispose();
+            try { AppHost.Audio.Dispose(); } catch { }
             if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
             Shutdown();
         }

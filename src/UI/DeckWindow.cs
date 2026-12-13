@@ -1,15 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using TouchDeck.Core;
 using TouchDeck.Services;
+using TouchDeck.UI.Widgets;
 using Screen = System.Windows.Forms.Screen;
 
 namespace TouchDeck.UI
@@ -23,6 +24,8 @@ namespace TouchDeck.UI
     ///  • Touches arrive as WM_POINTER messages. We handle them ourselves and never pass them to
     ///    DefWindowProc, which is the function that would turn them into mouse moves/clicks —
     ///    so the cursor doesn't jump to the touchscreen.
+    ///  • If the panel turns out to be a "mouse" (no WM_POINTER), we notice the cursor "teleporting"
+    ///    onto the deck and put it back where it was after each touch.
     /// </summary>
     public sealed class DeckWindow : Window
     {
@@ -30,6 +33,8 @@ namespace TouchDeck.UI
         static AppConfig Cfg => AppHost.Config;
 
         readonly Grid _root = new();
+        readonly Grid _bgLayer = new() { IsHitTestVisible = false };
+        AuroraBackground? _aurora;
         readonly Grid _pageHost = new() { ClipToBounds = false };
         readonly TranslateTransform _drag = new();
         readonly StackPanel _dots = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
@@ -39,24 +44,36 @@ namespace TouchDeck.UI
         readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
         readonly DispatcherTimer _holdTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
         readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(2.6) };
+        readonly DispatcherTimer _cursorTimer = new() { Interval = TimeSpan.FromMilliseconds(40) };
         readonly Dictionary<uint, TouchState> _touches = new();
+        readonly Stack<int> _history = new();
+        readonly ForegroundWatcher _fg = new();
         readonly Screen? _screen;
         readonly bool _preview;
 
-        UniformGrid? _grid;
-        List<DeckButtonView> _buttons = new();
+        Grid? _grid;
+        List<TileView> _tiles = new();
         int _page;
         bool _ambientShown;
         bool _obsWasConnected;
         DateTime _lastInput = DateTime.Now;
         HwndSource? _source;
 
+        // per-game pages
+        int? _pageBeforeAuto;
+
+        // mouse-type panel fallback
+        bool _lastTrackOnDeck;
+        Native.POINT _savedCursor;
+        bool _haveSavedCursor;
+        bool _panelIsMouseNoticeShown;
+
         sealed class TouchState
         {
             public Point Start, Last;
             public DateTime Down;
-            public DeckButtonView? Button;
-            public bool Moved, Consumed, Swiping;
+            public TileView? Tile;
+            public bool Moved, Consumed, Swiping, TileDrag, RestoreCursor;
         }
 
         public bool IsPreview => _preview;
@@ -85,15 +102,8 @@ namespace TouchDeck.UI
                 Left = _screen!.Bounds.X; Top = _screen.Bounds.Y; Width = 400; Height = 200; // corrected in SourceInitialized
             }
 
-            // subtle accent glow behind the keys
-            var accent = Theme.Accent(Cfg);
-            _root.Children.Add(new Border
-            {
-                IsHitTestVisible = false,
-                Background = new RadialGradientBrush(Theme.WithAlpha(accent, 40), Theme.WithAlpha(accent, 0))
-                { Center = new Point(0.5, -0.1), GradientOrigin = new Point(0.5, -0.1), RadiusX = 0.9, RadiusY = 1.1 },
-            });
-
+            _root.Children.Add(_bgLayer);
+            BuildBackground();
             _pageHost.RenderTransform = _drag;
             _root.Children.Add(_pageHost);
             _root.Children.Add(_dots);
@@ -115,30 +125,48 @@ namespace TouchDeck.UI
             _tick.Tick += (_, _) => OnTick();
             _holdTimer.Tick += (_, _) => CheckLongPress();
             _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); Theme.Animate(_toast, OpacityProperty, 0, 300, Cfg.Animations); };
+            _cursorTimer.Tick += (_, _) => TrackCursor();
+            _fg.Changed += OnForegroundChanged;
 
             SourceInitialized += OnSourceInitialized;
-            Loaded += (_, _) => { PlaceOnScreen(); Rebuild(); _tick.Start(); };
+            Loaded += (_, _) =>
+            {
+                PlaceOnScreen();
+                _page = FirstMainPage();
+                Rebuild();
+                _tick.Start();
+                _fg.Start();
+                if (!_preview && Cfg.PanelMouse != PanelMouseMode.Off) _cursorTimer.Start();
+            };
             Closed += OnClosed;
             SizeChanged += (_, _) => UpdateDotsMargin();
 
-            AppHost.Runner.Message += Toast;
-            AppHost.Runner.NextPage += NextPage;
-            AppHost.Runner.PreviousPage += PrevPage;
-            AppHost.Runner.GoToPage += GoToPage;
-            AppHost.Runner.ShowAmbient += ShowAmbientNow;
+            var r = AppHost.Runner;
+            r.Message += Toast;
+            r.NextPage += NextPage;
+            r.PreviousPage += PrevPage;
+            r.GoToPage += GoToPage;
+            r.OpenFolder += OpenFolder;
+            r.Back += GoBack;
+            r.ShowAmbient += ShowAmbientNow;
             AppHost.Obs.StateChanged += OnObsChanged;
             AppHost.Media.Changed += OnMediaChanged;
         }
 
         void OnClosed(object? sender, EventArgs e)
         {
-            _tick.Stop(); _holdTimer.Stop(); _toastTimer.Stop();
-            _ambient.Stop();
-            AppHost.Runner.Message -= Toast;
-            AppHost.Runner.NextPage -= NextPage;
-            AppHost.Runner.PreviousPage -= PrevPage;
-            AppHost.Runner.GoToPage -= GoToPage;
-            AppHost.Runner.ShowAmbient -= ShowAmbientNow;
+            _tick.Stop(); _holdTimer.Stop(); _toastTimer.Stop(); _cursorTimer.Stop(); _fg.Stop();
+            foreach (var t in _tiles) { try { t.SetActive(false); } catch { } }
+            _ambient.SetActive(false);
+            _aurora?.Stop();
+            var r = AppHost.Runner;
+            r.Message -= Toast;
+            r.NextPage -= NextPage;
+            r.PreviousPage -= PrevPage;
+            r.GoToPage -= GoToPage;
+            r.OpenFolder -= OpenFolder;
+            r.Back -= GoBack;
+            r.ShowAmbient -= ShowAmbientNow;
             AppHost.Obs.StateChanged -= OnObsChanged;
             AppHost.Media.Changed -= OnMediaChanged;
             _source?.RemoveHook(WndProc);
@@ -158,6 +186,40 @@ namespace TouchDeck.UI
             static double Ratio(Screen s) => (double)Math.Max(s.Bounds.Width, s.Bounds.Height) / Math.Max(1, Math.Min(s.Bounds.Width, s.Bounds.Height));
             return others.FirstOrDefault(s => Math.Abs(Ratio(s) - 2.0) < 0.06)
                    ?? others.OrderBy(s => (long)s.Bounds.Width * s.Bounds.Height).First();
+        }
+
+        void BuildBackground()
+        {
+            _aurora?.Stop();
+            _aurora = null;
+            _bgLayer.Children.Clear();
+            var accent = Theme.Accent(Cfg);
+            switch (Cfg.Background)
+            {
+                case BackgroundStyle.Solid:
+                    _bgLayer.Background = Theme.Brush(Theme.Parse(Cfg.BackgroundColor, Theme.Bg));
+                    break;
+                case BackgroundStyle.Image:
+                    _bgLayer.Background = Theme.Brush(Theme.Bg);
+                    var img = Theme.LoadImage(Cfg.BackgroundImage, 2200);
+                    if (img != null) _bgLayer.Children.Add(new Image { Source = img, Stretch = Stretch.UniformToFill });
+                    _bgLayer.Children.Add(new Border { Background = Brushes.Black, Opacity = Cfg.BackgroundDim });
+                    break;
+                case BackgroundStyle.Aurora:
+                    _bgLayer.Background = Theme.Brush(Theme.Bg);
+                    _aurora = new AuroraBackground(accent, Color.FromRgb(0x00, 0xC2, 0xFF), Color.FromRgb(0xFF, 0x5C, 0x93), 70);
+                    _bgLayer.Children.Add(_aurora);
+                    _aurora.Start(Cfg.Animations);
+                    break;
+                default:
+                    _bgLayer.Background = Theme.Brush(Theme.Bg);
+                    _bgLayer.Children.Add(new Border
+                    {
+                        Background = new RadialGradientBrush(Theme.WithAlpha(accent, 40), Theme.WithAlpha(accent, 0))
+                        { Center = new Point(0.5, -0.1), GradientOrigin = new Point(0.5, -0.1), RadiusX = 0.9, RadiusY = 1.1 },
+                    });
+                    break;
+            }
         }
 
         // ---------------------------------------------------------------- window setup
@@ -224,22 +286,66 @@ namespace TouchDeck.UI
                 case Native.WM_POINTERCAPTURECHANGED:
                 {
                     uint id = Native.GetPointerId(wParam);
-                    if (_touches.Remove(id, out var t)) t.Button?.PressCancel();
+                    if (_touches.Remove(id, out var t)) { t.Tile?.PressCancel(); if (t.TileDrag && t.Moved) t.Tile?.DragEnd(t.Last); }
                     break;
                 }
 
                 // Mouse (or a touch panel that pretends to be a mouse)
-                case Native.WM_LBUTTONDOWN: OnDown(MouseId, ClientToDip(lParam)); break;
+                case Native.WM_LBUTTONDOWN:
+                {
+                    var p = ClientToDip(lParam);
+                    OnDown(MouseId, p);
+                    if (_touches.TryGetValue(MouseId, out var t) && IsPanelMouseClick())
+                    {
+                        t.RestoreCursor = true;
+                        if (!_panelIsMouseNoticeShown && Cfg.PanelMouse == PanelMouseMode.Auto)
+                        {
+                            _panelIsMouseNoticeShown = true;
+                            AppHost.Log(new Exception("Info: touch panel reports itself as a mouse; using cursor-restore mode."));
+                        }
+                    }
+                    break;
+                }
                 case Native.WM_MOUSEMOVE: if (_touches.ContainsKey(MouseId)) OnMove(MouseId, ClientToDip(lParam)); break;
-                case Native.WM_LBUTTONUP: if (_touches.ContainsKey(MouseId)) OnUp(MouseId, ClientToDip(lParam)); break;
+                case Native.WM_LBUTTONUP:
+                    if (_touches.TryGetValue(MouseId, out var up))
+                    {
+                        bool restore = up.RestoreCursor;
+                        OnUp(MouseId, ClientToDip(lParam));
+                        if (restore) RestoreCursorSoon();
+                    }
+                    break;
                 case Native.WM_RBUTTONUP:
                 {
-                    var v = ButtonAt(ClientToDip(lParam));
+                    var v = TileAt(ClientToDip(lParam));
                     if (v != null) AppHost.OpenEditor(_page, v.Row, v.Col);
                     break;
                 }
             }
             return IntPtr.Zero;
+        }
+
+        /// <summary>A click on the deck from a touch panel in "mouse mode" teleports the cursor here: a moment ago
+        /// it was on another screen. A real mouse has to travel onto the deck (and hover) before clicking.</summary>
+        bool IsPanelMouseClick() => !_preview && (Cfg.PanelMouse == PanelMouseMode.On
+            || (Cfg.PanelMouse == PanelMouseMode.Auto && _haveSavedCursor && !_lastTrackOnDeck));
+
+        void TrackCursor()
+        {
+            if (_screen == null || !Native.GetCursorPos(out var p)) return;
+            var b = _screen.Bounds;
+            bool onDeck = p.X >= b.Left && p.X < b.Right && p.Y >= b.Top && p.Y < b.Bottom;
+            _lastTrackOnDeck = onDeck;
+            if (!onDeck) { _savedCursor = p; _haveSavedCursor = true; }
+        }
+
+        void RestoreCursorSoon()
+        {
+            if (!_haveSavedCursor) return;
+            var target = _savedCursor;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+            t.Tick += (_, _) => { t.Stop(); Native.SetCursorPos(target.X, target.Y); };
+            t.Start();
         }
 
         Point ClientToDip(IntPtr lParam)
@@ -248,9 +354,9 @@ namespace TouchDeck.UI
             return _source?.CompositionTarget?.TransformFromDevice.Transform(px) ?? px;
         }
 
-        DeckButtonView? ButtonAt(Point p)
+        TileView? TileAt(Point p)
         {
-            foreach (var v in _buttons)
+            foreach (var v in _tiles)
             {
                 if (v.ActualWidth <= 0) continue;
                 var lp = TranslatePoint(p, v);
@@ -271,9 +377,12 @@ namespace TouchDeck.UI
                 HideAmbient();
                 return;
             }
-            t.Button = ButtonAt(p);
-            t.Button?.PressDown(TranslatePoint(p, t.Button));
-            if (Cfg.LongPressToEdit) _holdTimer.Start();
+            t.Tile = TileAt(p);
+            if (t.Tile == null) return;
+            var local = TranslatePoint(p, t.Tile);
+            t.TileDrag = t.Tile.CapturesDrag(local);
+            t.Tile.PressDown(local);
+            if (Cfg.LongPressToEdit && !t.TileDrag) _holdTimer.Start();
         }
 
         void OnMove(uint id, Point p)
@@ -285,14 +394,25 @@ namespace TouchDeck.UI
             if (!t.Moved && Math.Sqrt(dx * dx + dy * dy) > slop)
             {
                 t.Moved = true;
-                t.Button?.PressCancel();
-                t.Swiping = Math.Abs(dx) > Math.Abs(dy) && Cfg.Pages.Count > 1;
+                if (!t.TileDrag)
+                {
+                    t.Tile?.PressCancel();
+                    t.Swiping = Math.Abs(dx) > Math.Abs(dy) && (SwipeTargets().Count > 1 || IsFolder(_page));
+                    if (t.Swiping) SetNativeVisible(false);
+                }
+            }
+            if (t.TileDrag && t.Moved && t.Tile != null)
+            {
+                t.Tile.DragMove(TranslatePoint(t.Start, t.Tile), TranslatePoint(p, t.Tile));
+                return;
             }
             if (t.Swiping && Cfg.Animations != AnimationLevel.Off)
             {
                 _drag.BeginAnimation(TranslateTransform.XProperty, null);
-                bool edge = (dx > 0 && _page == 0) || (dx < 0 && _page == Cfg.Pages.Count - 1);
-                _drag.X = dx * (edge ? 0.25 : 0.85); // rubber-band at the first/last page
+                var list = SwipeTargets();
+                int idx = list.IndexOf(_page);
+                bool edge = IsFolder(_page) ? dx < 0 : (dx > 0 && idx <= 0) || (dx < 0 && idx >= list.Count - 1);
+                _drag.X = dx * (edge ? 0.25 : 0.85); // rubber-band at the ends
             }
         }
 
@@ -303,22 +423,55 @@ namespace TouchDeck.UI
             _lastInput = DateTime.Now;
             if (t.Consumed) return;
 
+            if (t.TileDrag && t.Moved && t.Tile != null)
+            {
+                t.Tile.PressCancel();
+                t.Tile.DragEnd(TranslatePoint(p, t.Tile));
+                return;
+            }
+
             if (t.Moved)
             {
                 double dx = p.X - t.Start.X;
                 if (t.Swiping && Math.Abs(dx) > ActualWidth * 0.12)
                 {
-                    if (dx < 0 && _page < Cfg.Pages.Count - 1) { ShowPage(_page + 1, +1); return; }
-                    if (dx > 0 && _page > 0) { ShowPage(_page - 1, -1); return; }
+                    if (IsFolder(_page)) { if (dx > 0) { GoBack(); return; } }
+                    else
+                    {
+                        var list = SwipeTargets();
+                        int idx = list.IndexOf(_page);
+                        if (dx < 0 && idx >= 0 && idx < list.Count - 1) { ShowPage(list[idx + 1], +1); return; }
+                        if (dx > 0 && idx > 0) { ShowPage(list[idx - 1], -1); return; }
+                    }
                 }
-                Theme.Animate(_drag, TranslateTransform.XProperty, 0, 250, Cfg.Animations);
+                Theme.Animate(_drag, TranslateTransform.XProperty, 0, 250, Cfg.Animations, done: (_, _) => SetNativeVisible(true));
                 return;
             }
 
-            var b = t.Button;
-            if (b == null) return;
-            b.PressRelease();
-            if (b.Config != null) _ = AppHost.Runner.RunAsync(b.Config);
+            var tile = t.Tile;
+            if (tile == null) return;
+            tile.PressRelease();
+            var local = TranslatePoint(p, tile);
+            if (tile.Tap(local)) return;
+            if (tile.Config != null) RunKey(tile);
+        }
+
+        void RunKey(TileView tile)
+        {
+            var b = tile.Config!;
+            if (b.Action == ActionType.None && b.Tile != TileKind.NowPlaying && !b.IsToggle) return;
+            ClickSound.Play(Cfg);
+            if (b.IsToggle)
+            {
+                bool turningOff = b.ToggleOn;
+                if (turningOff && !string.IsNullOrWhiteSpace(b.OffScript)) _ = MacroRunner.RunAsync(b.OffScript, AppHost.Runner);
+                else _ = AppHost.Runner.RunAsync(b);
+                b.ToggleOn = !b.ToggleOn;
+                tile.Apply(b, Cfg);
+                AppHost.ScheduleSave();
+                return;
+            }
+            _ = AppHost.Runner.RunAsync(b);
         }
 
         void CheckLongPress()
@@ -326,58 +479,100 @@ namespace TouchDeck.UI
             if (_touches.Count == 0) { _holdTimer.Stop(); return; }
             foreach (var t in _touches.Values)
             {
-                if (t.Consumed || t.Moved || t.Button == null) continue;
+                if (t.Consumed || t.Moved || t.TileDrag || t.Tile == null) continue;
                 if ((DateTime.Now - t.Down).TotalMilliseconds < 650) continue;
                 t.Consumed = true;
-                t.Button.LongPressFlash();
-                AppHost.OpenEditor(_page, t.Button.Row, t.Button.Col);
+                t.Tile.LongPressFlash();
+                if (t.RestoreCursor) RestoreCursorSoon();
+                var anchor = t.Tile.Config;
+                AppHost.OpenEditor(_page, anchor?.Row ?? t.Tile.Row, anchor?.Col ?? t.Tile.Col);
             }
         }
 
-        // ---------------------------------------------------------------- pages
+        // ---------------------------------------------------------------- pages & navigation
+        static bool IsFolder(int i) => i >= 0 && i < Cfg.Pages.Count && Cfg.Pages[i].IsFolder;
+        static List<int> SwipeTargets() => Enumerable.Range(0, Cfg.Pages.Count).Where(i => !Cfg.Pages[i].IsFolder).ToList();
+        static int FirstMainPage() { var l = SwipeTargets(); return l.Count > 0 ? l[0] : 0; }
+
         public void Rebuild()
         {
             if (Cfg.Pages.Count == 0) return;
             _page = Math.Clamp(_page, 0, Cfg.Pages.Count - 1);
             _ambient.ApplyConfig(Cfg);
+            foreach (var t in _tiles) t.SetActive(false);
             _pageHost.Children.Clear();
             _drag.BeginAnimation(TranslateTransform.XProperty, null);
             _drag.X = 0;
-            (_grid, _buttons) = BuildPage(_page);
+            (_grid, _tiles) = BuildPage(_page);
             _pageHost.Children.Add(_grid);
+            if (!_ambientShown) foreach (var t in _tiles) t.SetActive(true);
             UpdateDots();
             UpdateLive();
         }
 
-        (UniformGrid, List<DeckButtonView>) BuildPage(int index)
+        public void RebuildLook()
+        {
+            BuildBackground();
+            Rebuild();
+        }
+
+        (Grid, List<TileView>) BuildPage(int index)
         {
             var page = Cfg.Pages[index];
-            var grid = new UniformGrid { Rows = Cfg.Rows, Columns = Cfg.Cols, RenderTransform = new TranslateTransform() };
-            var views = new List<DeckButtonView>();
-            for (int r = 0; r < Cfg.Rows; r++)
-                for (int c = 0; c < Cfg.Cols; c++)
+            int rows = Cfg.Rows, cols = Cfg.Cols;
+            var grid = new Grid { RenderTransform = new TranslateTransform() };
+            for (int r = 0; r < rows; r++) grid.RowDefinitions.Add(new RowDefinition());
+            for (int c = 0; c < cols; c++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var covered = new bool[rows, cols];
+            var views = new List<TileView>();
+            // items (keys and widgets), largest first so overlaps never hide a big widget
+            foreach (var b in page.Buttons.Where(b => b.Row < rows && b.Col < cols).OrderByDescending(b => b.RowSpan * b.ColSpan))
+            {
+                int rs = Math.Min(Math.Max(1, b.RowSpan), rows - b.Row), cs = Math.Min(Math.Max(1, b.ColSpan), cols - b.Col);
+                bool clash = false;
+                for (int r = b.Row; r < b.Row + rs; r++) for (int c = b.Col; c < b.Col + cs; c++) clash |= covered[r, c];
+                if (clash) continue;
+                for (int r = b.Row; r < b.Row + rs; r++) for (int c = b.Col; c < b.Col + cs; c++) covered[r, c] = true;
+                var v = TileFactory.Create(b, b.Row, b.Col);
+                Grid.SetRow(v, b.Row); Grid.SetColumn(v, b.Col); Grid.SetRowSpan(v, rs); Grid.SetColumnSpan(v, cs);
+                try { v.Apply(b, Cfg); } catch (Exception ex) { AppHost.Log(ex); }
+                grid.Children.Add(v);
+                views.Add(v);
+            }
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
                 {
-                    var v = new DeckButtonView(r, c);
-                    v.Apply(page.Get(r, c), Cfg);
+                    if (covered[r, c]) continue;
+                    var v = new EmptyTileView(r, c);
+                    Grid.SetRow(v, r); Grid.SetColumn(v, c);
+                    v.Apply(null, Cfg);
                     grid.Children.Add(v);
                     views.Add(v);
                 }
             return (grid, views);
         }
 
+        void SetNativeVisible(bool visible)
+        {
+            foreach (var t in _tiles) if (t.HasNativeChild) t.SetNativeVisible(visible && !_ambientShown);
+        }
+
         void ShowPage(int index, int direction)
         {
             if (index < 0 || index >= Cfg.Pages.Count) return;
-            if (index == _page && direction != 0) { Theme.Animate(_drag, TranslateTransform.XProperty, 0, 200, Cfg.Animations); return; }
-            foreach (var t in _touches.Values) t.Button = null;
+            if (index == _page) { Theme.Animate(_drag, TranslateTransform.XProperty, 0, 200, Cfg.Animations, done: (_, _) => SetNativeVisible(true)); return; }
+            foreach (var t in _touches.Values) t.Tile = null;
 
             var old = _grid;
+            var oldTiles = _tiles;
+            foreach (var t in oldTiles) { t.SetActive(false); if (t.HasNativeChild) t.SetNativeVisible(false); }
             double fromX = _drag.X;
             _drag.BeginAnimation(TranslateTransform.XProperty, null);
             _drag.X = 0;
             _page = index;
-            (_grid, _buttons) = BuildPage(index);
+            (_grid, _tiles) = BuildPage(index);
             _pageHost.Children.Add(_grid);
+            if (!_ambientShown) foreach (var t in _tiles) t.SetActive(true);
             UpdateDots();
             UpdateLive();
 
@@ -386,6 +581,7 @@ namespace TouchDeck.UI
                 if (old != null) _pageHost.Children.Remove(old);
                 return;
             }
+            SetNativeVisible(false);
             double w = Math.Max(ActualWidth, 1);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             double ms = Cfg.Animations == AnimationLevel.Full ? 340 : 180;
@@ -394,35 +590,95 @@ namespace TouchDeck.UI
             oldT.X = fromX;
             newT.X = fromX + direction * w;
             var aOld = new DoubleAnimation(-direction * w, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease };
-            aOld.Completed += (_, _) => _pageHost.Children.Remove(old);
+            aOld.Completed += (_, _) => { _pageHost.Children.Remove(old); SetNativeVisible(true); };
             oldT.BeginAnimation(TranslateTransform.XProperty, aOld);
             newT.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease });
         }
 
-        void NextPage() => ShowPage(Math.Min(_page + 1, Cfg.Pages.Count - 1), +1);
-        void PrevPage() => ShowPage(Math.Max(_page - 1, 0), -1);
-        void GoToPage(int i) => ShowPage(Math.Clamp(i, 0, Cfg.Pages.Count - 1), i >= _page ? +1 : -1);
+        void NextPage()
+        {
+            var l = SwipeTargets(); int i = l.IndexOf(_page);
+            if (i >= 0 && i < l.Count - 1) ShowPage(l[i + 1], +1);
+        }
+
+        void PrevPage()
+        {
+            var l = SwipeTargets(); int i = l.IndexOf(_page);
+            if (i > 0) ShowPage(l[i - 1], -1);
+        }
+
+        void GoToPage(int i)
+        {
+            i = Math.Clamp(i, 0, Cfg.Pages.Count - 1);
+            if (IsFolder(i)) { OpenFolder(i); return; }
+            _history.Clear();
+            ShowPage(i, i >= _page ? +1 : -1);
+        }
+
+        void OpenFolder(int i)
+        {
+            if (i < 0 || i >= Cfg.Pages.Count || i == _page) return;
+            _history.Push(_page);
+            ShowPage(i, +1);
+        }
+
+        void GoBack()
+        {
+            int target = _history.Count > 0 ? _history.Pop() : FirstMainPage();
+            ShowPage(target, -1);
+        }
+
+        void OnForegroundChanged(string app)
+        {
+            if (!Cfg.AutoPages || app.Length == 0) return;
+            int match = Cfg.Pages.FindIndex(p => p.AutoApps.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(a => string.Equals(a.Replace(".exe", "", StringComparison.OrdinalIgnoreCase), app, StringComparison.OrdinalIgnoreCase)));
+            if (match >= 0)
+            {
+                if (match == _page) return;
+                _pageBeforeAuto ??= _page;
+                ShowPage(match, +1);
+            }
+            else if (_pageBeforeAuto.HasValue)
+            {
+                int back = Math.Clamp(_pageBeforeAuto.Value, 0, Cfg.Pages.Count - 1);
+                _pageBeforeAuto = null;
+                ShowPage(back, -1);
+            }
+        }
 
         void UpdateDots()
         {
             _dots.Children.Clear();
-            int n = Cfg.Pages.Count;
-            _dots.Visibility = n > 1 ? Visibility.Visible : Visibility.Collapsed;
+            var list = SwipeTargets();
             var accent = Theme.Accent(Cfg);
-            for (int i = 0; i < n; i++)
+            if (IsFolder(_page))
             {
+                _dots.Visibility = Visibility.Visible;
                 _dots.Children.Add(new Border
                 {
-                    Width = i == _page ? 22 : 7, Height = 7, CornerRadius = new CornerRadius(3.5), Margin = new Thickness(3, 0, 3, 0),
-                    Background = Theme.Brush(i == _page ? accent : Color.FromArgb(70, 255, 255, 255)),
+                    CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 2, 10, 2), Background = Theme.Brush(Color.FromArgb(60, 255, 255, 255)),
+                    Child = new TextBlock { Text = "‹  " + Cfg.Pages[_page].Name, FontFamily = Theme.UiFont, FontSize = 11, Foreground = Brushes.White },
                 });
+            }
+            else
+            {
+                _dots.Visibility = list.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+                foreach (var i in list)
+                {
+                    _dots.Children.Add(new Border
+                    {
+                        Width = i == _page ? 22 : 7, Height = 7, CornerRadius = new CornerRadius(3.5), Margin = new Thickness(3, 0, 3, 0),
+                        Background = Theme.Brush(i == _page ? accent : Color.FromArgb(70, 255, 255, 255)),
+                    });
+                }
             }
             UpdateDotsMargin();
         }
 
         void UpdateDotsMargin()
         {
-            bool dots = Cfg.Pages.Count > 1;
+            bool dots = _dots.Visibility == Visibility.Visible;
             double h = Math.Max(ActualHeight, 1);
             double bottom = dots ? Math.Max(14, h * 0.035) : 0;
             double pad = Math.Max(4, Math.Min(ActualWidth, ActualHeight) * 0.012);
@@ -436,6 +692,7 @@ namespace TouchDeck.UI
         void OnTick()
         {
             _ = RefreshMedia();
+            AppHost.Fps.Sample();
             UpdateLive();
             if (!_ambientShown && Cfg.IdleSeconds > 0 && _touches.Count == 0 && (DateTime.Now - _lastInput).TotalSeconds >= Cfg.IdleSeconds)
                 ShowAmbient();
@@ -446,13 +703,19 @@ namespace TouchDeck.UI
             try { await AppHost.Media.RefreshAsync(); } catch { }
         }
 
+        LiveContext Live() => new()
+        {
+            Stats = AppHost.Stats.Current, Media = AppHost.Media.Current, Obs = AppHost.Obs, Fps = AppHost.Fps, Now = DateTime.Now,
+        };
+
         void UpdateLive()
         {
-            var stats = AppHost.Stats.Current;
-            var np = AppHost.Media.Current;
-            var now = DateTime.Now;
-            foreach (var v in _buttons) v.UpdateLive(stats, np, AppHost.Obs, now);
-            if (_ambientShown) _ambient.Update(stats, np, now);
+            var c = Live();
+            if (_ambientShown) { _ambient.Update(c); return; }
+            foreach (var v in _tiles)
+            {
+                try { v.UpdateLive(c); } catch (Exception ex) { AppHost.Log(ex); }
+            }
         }
 
         void OnMediaChanged() => Dispatcher.InvokeAsync(UpdateLive);
@@ -473,9 +736,11 @@ namespace TouchDeck.UI
         {
             if (_ambientShown) return;
             _ambientShown = true;
+            foreach (var t in _tiles) t.SetActive(false); // stop visualisers, cameras, polling while hidden
+            SetNativeVisible(false);
             _ambient.Visibility = Visibility.Visible;
-            _ambient.Start();
-            _ambient.Update(AppHost.Stats.Current, AppHost.Media.Current, DateTime.Now);
+            _ambient.SetActive(true);
+            _ambient.Update(Live());
             Theme.Animate(_ambient, OpacityProperty, 1, 900, Cfg.Animations);
         }
 
@@ -484,11 +749,14 @@ namespace TouchDeck.UI
             if (!_ambientShown) return;
             _ambientShown = false;
             _lastInput = DateTime.Now;
+            foreach (var t in _tiles) t.SetActive(true);
+            UpdateLive();
             Theme.Animate(_ambient, OpacityProperty, 0, 350, Cfg.Animations, done: (_, _) =>
             {
                 if (_ambientShown) return;
                 _ambient.Visibility = Visibility.Collapsed;
-                _ambient.Stop();
+                _ambient.SetActive(false);
+                SetNativeVisible(true);
             });
         }
 

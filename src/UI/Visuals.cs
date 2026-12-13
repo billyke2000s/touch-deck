@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -58,6 +59,11 @@ namespace TouchDeck.UI
                     };
                 }
                 catch { return null; }
+            }
+            if (LooksLikePath(icon) && File.Exists(icon) && icon.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+            {
+                var gif = AnimatedGif.Load(icon, 256);
+                if (gif != null) { gif.Width = size * 1.25; gif.Height = size * 1.25; return gif; }
             }
             if (LooksLikePath(icon) && File.Exists(icon))
             {
@@ -206,6 +212,152 @@ namespace TouchDeck.UI
             var fillBrush = new LinearGradientBrush(Theme.WithAlpha(Color, 90), Theme.WithAlpha(Color, 0), 90);
             dc.DrawGeometry(fillBrush, null, fill);
             dc.DrawGeometry(null, new Pen(new SolidColorBrush(Color), Math.Max(1.5, h * 0.025)) { LineJoin = PenLineJoin.Round }, line);
+        }
+    }
+
+    /// <summary>Slowly drifting colour blobs (used for the deck background and the screensaver).</summary>
+    public sealed class AuroraBackground : Grid
+    {
+        readonly Canvas _blobs = new() { Width = 1200, Height = 600 };
+        readonly System.Collections.Generic.List<(TranslateTransform t, double dx, double dy, double secs)> _motion = new();
+        bool _running;
+
+        public AuroraBackground(Color a, Color b, Color c, byte alpha = 110)
+        {
+            IsHitTestVisible = false;
+            ClipToBounds = true;
+            (Color col, double x, double y, double r, double dx, double dy, double s)[] blobs =
+            {
+                (a, 120, -80, 420, 220, 120, 26),
+                (b, 760, 260, 380, -260, -140, 31),
+                (c, 420, 340, 300, 180, -160, 23),
+            };
+            foreach (var bl in blobs)
+            {
+                var e = new System.Windows.Shapes.Ellipse
+                {
+                    Width = bl.r * 2, Height = bl.r * 2,
+                    Fill = new RadialGradientBrush(Theme.WithAlpha(bl.col, alpha), Theme.WithAlpha(bl.col, 0)),
+                };
+                var t = new TranslateTransform();
+                e.RenderTransform = t;
+                Canvas.SetLeft(e, bl.x - bl.r / 2); Canvas.SetTop(e, bl.y - bl.r / 2);
+                _blobs.Children.Add(e);
+                _motion.Add((t, bl.dx, bl.dy, bl.s));
+            }
+            Children.Add(new Viewbox { Child = _blobs, Stretch = Stretch.UniformToFill });
+        }
+
+        public void Start(AnimationLevel level)
+        {
+            if (_running || level != AnimationLevel.Full) return;
+            _running = true;
+            foreach (var (t, dx, dy, secs) in _motion)
+            {
+                var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+                var ax = new DoubleAnimation(0, dx, TimeSpan.FromSeconds(secs)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
+                var ay = new DoubleAnimation(0, dy, TimeSpan.FromSeconds(secs * 0.77)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
+                Timeline.SetDesiredFrameRate(ax, 24);
+                Timeline.SetDesiredFrameRate(ay, 24);
+                t.BeginAnimation(TranslateTransform.XProperty, ax);
+                t.BeginAnimation(TranslateTransform.YProperty, ay);
+            }
+        }
+
+        public void Stop()
+        {
+            _running = false;
+            foreach (var (t, _, _, _) in _motion)
+            {
+                t.BeginAnimation(TranslateTransform.XProperty, null);
+                t.BeginAnimation(TranslateTransform.YProperty, null);
+            }
+        }
+    }
+
+    /// <summary>Plays an animated GIF (WPF's Image only shows the first frame). Frames are pre-composited once.</summary>
+    public sealed class AnimatedGif : Image
+    {
+        readonly BitmapSource[] _frames;
+        readonly TimeSpan[] _delays;
+        readonly System.Windows.Threading.DispatcherTimer _timer = new();
+        int _i;
+
+        AnimatedGif(BitmapSource[] frames, TimeSpan[] delays)
+        {
+            _frames = frames; _delays = delays;
+            Source = frames[0];
+            Stretch = Stretch.Uniform;
+            RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
+            _timer.Tick += (_, _) =>
+            {
+                _i = (_i + 1) % _frames.Length;
+                Source = _frames[_i];
+                _timer.Interval = _delays[_i];
+            };
+            Loaded += (_, _) => { if (_frames.Length > 1) { _timer.Interval = _delays[0]; _timer.Start(); } };
+            Unloaded += (_, _) => _timer.Stop();
+        }
+
+        public static AnimatedGif? Load(string path, int maxSize)
+        {
+            try
+            {
+                var dec = new GifBitmapDecoder(new Uri(path), BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                if (dec.Frames.Count == 0) return null;
+                int w = dec.Frames[0].PixelWidth, h = dec.Frames[0].PixelHeight;
+                try
+                {
+                    // logical screen size from the GIF header, when present
+                    if (dec.Metadata?.GetQuery("/logscrdesc/Width") is ushort lw && dec.Metadata.GetQuery("/logscrdesc/Height") is ushort lh) { w = lw; h = lh; }
+                }
+                catch { }
+                var frames = new System.Collections.Generic.List<BitmapSource>();
+                var delays = new System.Collections.Generic.List<TimeSpan>();
+                RenderTargetBitmap? canvas = null;
+                foreach (var f in dec.Frames.Take(300))
+                {
+                    var md = f.Metadata as BitmapMetadata;
+                    int left = 0, top = 0, disposal = 0, delay = 10;
+                    try
+                    {
+                        left = Convert.ToInt32(md?.GetQuery("/imgdesc/Left") ?? 0);
+                        top = Convert.ToInt32(md?.GetQuery("/imgdesc/Top") ?? 0);
+                        disposal = Convert.ToInt32(md?.GetQuery("/grctlext/Disposal") ?? 0);
+                        delay = Convert.ToInt32(md?.GetQuery("/grctlext/Delay") ?? 10);
+                    }
+                    catch { }
+                    var dv = new DrawingVisual();
+                    using (var dc = dv.RenderOpen())
+                    {
+                        if (canvas != null) dc.DrawImage(canvas, new Rect(0, 0, w, h));
+                        dc.DrawImage(f, new Rect(left, top, f.PixelWidth, f.PixelHeight));
+                    }
+                    var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                    rtb.Render(dv);
+                    rtb.Freeze();
+                    frames.Add(rtb);
+                    delays.Add(TimeSpan.FromMilliseconds(Math.Max(20, delay * 10)));
+                    if (disposal == 2)
+                    {
+                        // restore to background: clear this frame's area for the next one
+                        var dv2 = new DrawingVisual();
+                        using (var dc = dv2.RenderOpen())
+                        {
+                            dc.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(0, 0, w, h)), new RectangleGeometry(new Rect(left, top, f.PixelWidth, f.PixelHeight))));
+                            dc.DrawImage(rtb, new Rect(0, 0, w, h));
+                            dc.Pop();
+                        }
+                        var cleared = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                        cleared.Render(dv2);
+                        cleared.Freeze();
+                        canvas = cleared;
+                    }
+                    else if (disposal != 3) canvas = rtb; // 3 = restore previous: keep the old canvas
+                }
+                return new AnimatedGif(frames.ToArray(), delays.ToArray());
+            }
+            catch { return null; }
         }
     }
 }

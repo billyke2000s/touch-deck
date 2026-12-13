@@ -1,82 +1,128 @@
 # TouchDeck
 
-A stream deck for a small HDMI + USB touchscreen on Windows. Touching it **doesn't take focus from your game** and **doesn't move your mouse**.
+A touchscreen command centre for Windows: stream-deck keys, live widgets and an animated screensaver, on a small HDMI + USB touchscreen. Touching it **doesn't take focus from your game** and **doesn't move your mouse**.
 
-> **Status: v0.1, untested on real hardware.** It was built and compiled on Linux for Windows (x64). It has not been run on Windows or with the touchscreen yet. See [TESTING.md](TESTING.md) for what to check first.
+> **Status: v0.2, untested on real hardware.** It was built on Linux for Windows x64. The cross-platform logic tests pass (`tests/LogicTests`). The app itself has **not been run on Windows or with the touchscreen yet**. See [TESTING.md](TESTING.md).
 
-## Features
+## What's in it
 
-- **Keys:** a grid (6 × 3 by default, up to 10 × 8) with multiple pages. Swipe left or right to change page.
+### Layout
+- The grid is 6 × 3 by default and changeable up to 10 × 8. Each tile is either a **key** or a **widget**, and widgets can span several cells.
+- **Pages:** swipe left or right, with drag-follow. **Folder pages** are opened with a key and closed with Back or a right swipe.
+- **Per-game pages:** a page can say "show me when `cs2` / `FortniteClient-Win64-Shipping` is in front". The deck jumps there and comes back when you leave the game.
+- **Editing:** long-press any tile on the touchscreen, or right-click it with a mouse, and the editor opens on your main monitor. You can drag tiles to move or swap them, and copy and paste them.
+
+### Keys
 - **Actions:**
-  - Hotkeys (sent to the focused window, which is your game)
-  - Type text
-  - Open a program, file or website
+  - Hotkeys (sent to your game as scan codes), type text, open a program, file or website
   - Media and volume
-  - OBS: switch scene, start/stop stream or recording, mute/unmute a source
-  - Page navigation and "show screensaver"
-- **Live keys:** clock, CPU, GPU usage and temperature, RAM, and now playing (album art and progress; tap to play/pause).
-- **Screensaver:** shows after a set idle time. Styles are Dashboard (clock, music card, CPU/GPU/RAM/VRAM gauges, CPU/GPU history graph, network speed), Now playing (blurred album-art background), Big clock, or Auto.
-- **Animations:** touch ripples, press bounce, swipe with drag-follow, animated gauges, drifting background, pulsing LIVE/REC dots. Set to Full, Reduced or Off.
-- **Editing:** long-press a key on the touchscreen, or right-click it with a mouse, and its editor opens on your main monitor. Drag keys to swap them. Copy and paste keys.
-- **Tray and startup:** sits in the system tray and starts with Windows (both can be turned off).
-- **Preview mode:** with no touchscreen plugged in, the deck appears as a normal window so you can try it now.
+  - OBS: scene, stream, record, mute a source
+  - Pages, folders and Back, show the screensaver
+  - **Macros:** several steps written as a small script (see below)
+- **Toggle keys:** an off look and an on look (label, icon, colour), and optionally a different action when switching off.
+- **Swipe for volume:** swipe up or down on a key to change PC volume.
+- **Icons:** Segoe icons, emoji, any image, **animated GIFs**, or the program's own icon automatically for "Open program" keys.
+- **Live key faces:** clock, CPU, GPU, RAM, now playing.
+
+### Widgets
+| Widget | What it does |
+|---|---|
+| Now playing | Album art, song, ⏮ ⏯ ⏭, and a **seek bar you can drag** |
+| Audio visualiser | Bars, mirror or wave, moving to whatever your PC plays |
+| Volume mixer | A touch slider per app (Discord, Spotify, the game…) plus master. Tap an icon to mute |
+| PC sensors | CPU, GPU, GPU °C, RAM, VRAM, FPS, network, as gauges, bars or numbers |
+| History graph | The last 90 s of CPU / GPU / FPS |
+| Clock | Digital or analog |
+| OBS preview | A live view of your program scene (or any source), with LIVE / REC badges |
+| Web panel | Any web page: Twitch chat, StreamElements alerts, Proxmox, Crafty… |
+| Webcam | Camera preview, shared with OBS |
+| Weather | Current weather and forecast (Open-Meteo, free, no account) |
+| Timer | Countdown, stopwatch, or **BRB**, which switches OBS to your BRB scene and back when it ends |
+| Photo frame | Slideshow from a folder |
+| Twitch stats | Live or offline, viewers, uptime, title (via DecAPI) |
+| Minecraft server | Players online and names, MOTD, ping, icon. No plugin needed |
+| Proxmox | Node CPU and RAM gauges, uptime, VMs and containers (API token) |
+
+### Screensaver
+Styles are **Dashboard** (clock, music, weather, gauges, graph), **Now playing**, **Audio visualiser**, **Sensor panel**, **Photo frame**, **Big clock**, **Auto**, or **Cycle** (rotates through them). A tap wakes it without pressing anything.
+
+### Look and feel
+- Backgrounds: accent glow, animated aurora, solid colour or your own image.
+- Accent colour, an optional click sound (built-in or your own file), and animations set to Full, Reduced or Off.
+- Export and import your whole layout.
+
+## Macro script
+
+One step per line:
+
+```
+key Ctrl+Shift+M          # press a hotkey
+type gg wp                # type text
+wait 500                  # milliseconds
+launch C:\Games\thing.exe -args
+url https://twitch.tv
+media playpause           # next / previous / stop / volumeup / volumedown / mute
+volume 40                 # set PC volume to 40 %
+obs.scene BRB
+obs.mute Mic/Aux
+obs.stream                # also obs.record
+page next                 # page prev / page 3 / folder 4 / back
+screensaver
+```
 
 ## How "no focus / no mouse" works
 
-1. The deck window has the `WS_EX_NOACTIVATE` style and answers `WM_MOUSEACTIVATE` / `WM_POINTERACTIVATE` with "don't activate". Touching it never makes it the active window.
-2. Touches arrive as `WM_POINTER` messages. TouchDeck handles them itself and never passes them to `DefWindowProc`. That function is what turns touches into mouse movement, so the cursor stays where it is.
+1. The deck window has `WS_EX_NOACTIVATE` and answers `WM_MOUSEACTIVATE` / `WM_POINTERACTIVATE` with "don't activate". Touching it never makes it the active window.
+2. Touches arrive as `WM_POINTER` messages. TouchDeck handles them and never passes them to `DefWindowProc`, which is what would turn them into mouse movement, so the cursor stays put.
+3. **If the panel acts like a mouse** (no touch support in Windows), Windows moves the cursor anyway. TouchDeck notices the cursor "teleporting" onto the deck and puts it back where it was after each touch. Limitations of this mode:
+   - The game still sees a mouse click.
+   - If the game locks the cursor to its window, touches may land in the game.
 
 Refs: Raymond Chen, *How can I prevent the mouse from moving in response to touch input?* and *How can I have a window that rejects activation but still receives pointer input?* (The Old New Thing).
 
-**Caveat:** this only works if Windows sees the screen as a **touchscreen**. Some cheap panels report themselves as a USB **mouse** instead. In that case touches still work and focus still stays on the game, but the cursor will jump to the deck. See TESTING.md step 1.
-
 ## Install / run
 
-1. Copy `TouchDeck.exe` anywhere, for example `C:\Tools\TouchDeck\`. Don't run it straight from Downloads if you want auto-start to keep working after you clean that folder up.
-2. Run it. It needs Windows 10 (2004) or Windows 11, x64. No .NET install is needed because it's self-contained.
-3. Windows SmartScreen may warn because the exe isn't code-signed. Click *More info → Run anyway*.
-4. The editor opens on first run. Settings are saved in `%APPDATA%\TouchDeck\config.json`. Errors are logged to `error.log` in the same folder.
+1. Extract `TouchDeck.exe` somewhere permanent, for example `C:\Tools\TouchDeck\`, and run it. It needs Windows 10 (2004) or 11, x64. There's nothing else to install.
+2. SmartScreen may warn because the exe isn't signed. Click *More info → Run anyway*.
+3. Settings are saved in `%APPDATA%\TouchDeck\config.json`, and errors go to `error.log` in the same folder.
 
 ### Touchscreen setup (one time)
+- Plug the screen's USB into the PC with a **data** cable.
+- Run **"Calibrate the screen for pen or touch input" → Setup…** so touches land on the small screen.
+- Set the small screen as an extended display, and keep your main monitor as main display.
+- Switch the sound output back if Windows moved it to the screen's speaker.
+- Use **borderless windowed** mode in games if you can.
 
-- Plug the screen's **USB into the PC** using a **data** cable. HDMI only gives a picture.
-- Run **"Calibrate the screen for pen or touch input"** from the Start menu, go to **Setup…**, and follow the prompts. This makes touches land on the small screen and not your main monitor.
-- Set the small screen as an **extended** display, not duplicated, and keep your main monitor as **main display**.
-- If Windows switched your sound to the screen's speaker, switch it back in Sound settings.
-- Play games in **borderless windowed** mode if you can. Exclusive fullscreen can minimise when you touch another screen on some setups.
-
-### OBS
-
-OBS 28+ has the WebSocket server built in. Go to **Tools → WebSocket Server Settings**, tick **Enable**, then put the port (default 4455) and password into TouchDeck **Settings → OBS Studio**. The password is stored encrypted with Windows DPAPI for your user.
-
-## Good to know
-
-- **Hotkeys to games:** keys are sent as scan codes and held ~40 ms so games that poll once per frame still register them. If a game runs **as administrator**, Windows blocks input from non-admin apps. In that case, run TouchDeck as admin too.
-- **F13–F24** don't exist on normal keyboards, so they never clash with game binds. Bind them in Discord, OBS and similar apps, then use them on keys.
-- **GPU stats** use NVIDIA's NVML (comes with the driver) for usage, temperature and VRAM. Other GPUs fall back to Windows' GPU counters (usage and VRAM, no temperature).
-- **CPU temperature** isn't shown. It needs a kernel driver, which this app deliberately doesn't install.
-- **Win+L** can't be sent by apps, so the default "Lock PC" key runs `rundll32 user32.dll,LockWorkStation` instead.
+### Feature setup notes
+- **OBS:** OBS 28+ → Tools → WebSocket Server Settings → Enable. Put the port and password into Settings → OBS.
+- **FPS:** needs **RivaTuner Statistics Server** running (it comes with MSI Afterburner). The reader uses RTSS's shared-memory layout as other open-source tools do, which hasn't been checked against official docs.
+- **Web panel:** needs the Microsoft Edge WebView2 Runtime, which is already on Windows 11 and most Windows 10 PCs. It's view-only by default. "Interactive" lets you tap the page, but that can move your cursor. It is hidden during page swipes and the screensaver because Windows can't animate it.
+- **Webcam:** Windows Settings → Privacy → Camera → allow desktop apps.
+- **Proxmox:** create an API token (Datacenter → Permissions → API Tokens) with at least `PVEAuditor` on `/`. The secret is stored encrypted for your Windows user (DPAPI).
+- **Twitch:** uses the public DecAPI service. If it's down, the widget shows "?".
+- **Hotkeys to elevated games:** if a game runs as administrator, run TouchDeck as administrator too.
+- **F13–F24** don't exist on normal keyboards, so they're perfect for binding in Discord or OBS without clashes.
 
 ## Build from source
 
-Requires the .NET 8 SDK. It also builds on Linux/macOS thanks to `EnableWindowsTargeting`.
+Requires the .NET 8 SDK. It also builds on Linux/macOS via `EnableWindowsTargeting`.
 
 ```
-cd src
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o ../publish
+dotnet publish src/TouchDeck.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish
+dotnet run --project tests/LogicTests        # logic tests (any OS)
 ```
+
+On GitHub, `.github/workflows/build.yml` builds the exe on every push. A `v*` tag attaches the exe to a release.
 
 ### Code map
-
 | Path | What |
 |---|---|
-| `src/Core/Config.cs` | Settings model, default keys, JSON load/save (atomic, backs up corrupt files) |
-| `src/Core/Native.cs` | Win32 / NVML interop |
-| `src/Core/InputSender.cs` | Hotkey parsing and SendInput |
-| `src/Core/AutoStart.cs` | Start with Windows (HKCU Run key) |
-| `src/Services/` | OBS websocket client, now playing (Windows media controls), system stats, action runner |
-| `src/UI/DeckWindow.cs` | The touchscreen window: no-activate, WM_POINTER handling, pages, swipe, idle |
-| `src/UI/DeckButtonView.cs` | A key and its live tiles and animations |
-| `src/UI/AmbientView.cs` | Screensaver |
-| `src/UI/EditorWindow.xaml(.cs)` | Key editor and settings |
-| `src/AppHost.cs`, `src/App.xaml(.cs)` | App startup, tray, shared services |
+| `src/Core/Config.cs` | Settings model, defaults, migration, JSON load/save/import, DPAPI secrets |
+| `src/Core/WidgetSchemas.cs` | Every widget's name, default size and options (drives the editor) |
+| `src/Core/InputSender.cs`, `Native.cs`, `AutoStart.cs` | SendInput, Win32 interop, start with Windows |
+| `src/Services/` | OBS websocket, media (now playing / seek), audio (NAudio: mixer and visualiser), stats (NVML / counters), FPS (RTSS), weather, Minecraft ping, Proxmox, Twitch, macros, sounds, foreground watcher, icons |
+| `src/UI/DeckWindow.cs` | The touchscreen window: no-activate, WM_POINTER, pages, folders, swipe, per-game pages, idle, mouse-panel fallback |
+| `src/UI/TileView.cs`, `KeyView.cs`, `Widgets/` | Tile base and touch routing, keys, all widgets |
+| `src/UI/AmbientView.cs` | Screensaver styles |
+| `src/UI/EditorWindow.xaml(.cs)` | Layout editor and settings |
+| `tests/LogicTests` | Cross-platform tests for config, layout and Minecraft ping |

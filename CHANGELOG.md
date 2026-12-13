@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.2.0
+- **Layout engine:** tiles can be keys or widgets spanning several cells. The editor builds a widget's options from its schema.
+- **New widgets:** now playing (with seek and controls), audio visualiser, volume mixer, PC sensors, history graph, clock (digital or analog), OBS preview, web panel, webcam, weather, timer/stopwatch/BRB, photo frame, Twitch stats, Minecraft server, Proxmox.
+- **Keys:** toggle keys, macro scripts, folder pages with Back, swipe-for-volume, automatic program icons, animated GIF icons.
+- **Per-game pages:** the deck jumps to a page while its game is in front.
+- **Screensaver:** new Visualiser, Sensor panel, Photo frame and Cycle styles, plus a weather line on the Dashboard.
+- **Look:** aurora, solid or image backgrounds, and an optional click sound (built-in or your own file).
+- **Export/import:** layout files, with an automatic backup before import.
+- **Mouse-type touch panels:** the cursor is put back after each touch.
+- FPS from RTSS shared memory.
+- The deck rebuild is debounced while you type in the editor.
+- Config migration from v0.1 keeps your pages and adds the Widgets and Stream pages.
+- Cross-platform logic tests (`tests/LogicTests`) and a GitHub Actions build workflow.
+
+## 0.1.0
+- First version: a 6 × 3 key grid with pages, hotkeys, launch, URLs, media, OBS, live key faces, the screensaver (dashboard, now playing, clock), a no-focus/no-mouse touch window, the editor, the tray and start with Windows.
