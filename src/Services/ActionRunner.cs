@@ -1,0 +1,110 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
+using TouchDeck.Core;
+
+namespace TouchDeck.Services
+{
+    /// <summary>Runs a button's action. Navigation actions are handed back to the deck.</summary>
+    public sealed class ActionRunner
+    {
+        readonly ObsClient _obs;
+        readonly MediaService _media;
+
+        public event Action<string>? Message;  // short feedback text for the deck
+        public event Action? NextPage, PreviousPage, ShowAmbient;
+        public event Action<int>? GoToPage;
+
+        public ActionRunner(ObsClient obs, MediaService media)
+        {
+            _obs = obs;
+            _media = media;
+        }
+
+        public async Task RunAsync(ButtonConfig b)
+        {
+            try
+            {
+                switch (b.Action)
+                {
+                    case ActionType.None:
+                        if (b.Tile == TileKind.NowPlaying) await _media.TogglePlayPauseAsync();
+                        break;
+
+                    case ActionType.Hotkey:
+                        if (Hotkey.TryParse(b.Value, out var hk)) await InputSender.SendHotkeyAsync(hk);
+                        else Message?.Invoke($"Can't read hotkey \"{b.Value}\"");
+                        break;
+
+                    case ActionType.TypeText:
+                        if (!string.IsNullOrEmpty(b.Value)) await InputSender.TypeTextAsync(b.Value);
+                        break;
+
+                    case ActionType.Launch:
+                        Launch(b.Value, b.Args);
+                        break;
+
+                    case ActionType.OpenUrl:
+                        var url = b.Value.Trim();
+                        if (url.Length == 0) break;
+                        if (!url.Contains("://")) url = "https://" + url;
+                        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                        break;
+
+                    case ActionType.Media:
+                        if (b.Media == MediaCommand.PlayPause) await _media.TogglePlayPauseAsync();
+                        else InputSender.SendMedia(b.Media);
+                        break;
+
+                    case ActionType.ObsScene:
+                        if (!RequireObs()) break;
+                        await _obs.SetScene(b.Value);
+                        break;
+                    case ActionType.ObsToggleStream:
+                        if (!RequireObs()) break;
+                        await _obs.ToggleStream();
+                        break;
+                    case ActionType.ObsToggleRecord:
+                        if (!RequireObs()) break;
+                        await _obs.ToggleRecord();
+                        break;
+                    case ActionType.ObsToggleMute:
+                        if (!RequireObs()) break;
+                        await _obs.ToggleMute(b.Value);
+                        break;
+
+                    case ActionType.PageNext: NextPage?.Invoke(); break;
+                    case ActionType.PagePrevious: PreviousPage?.Invoke(); break;
+                    case ActionType.PageGoTo: GoToPage?.Invoke(b.TargetPage); break;
+                    case ActionType.ShowAmbient: ShowAmbient?.Invoke(); break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Message?.Invoke(ex.Message);
+            }
+        }
+
+        bool RequireObs()
+        {
+            if (_obs.Connected) return true;
+            Message?.Invoke(_obs.Status);
+            return false;
+        }
+
+        void Launch(string path, string args)
+        {
+            path = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+            if (path.Length == 0) return;
+            var psi = new ProcessStartInfo(path, args ?? "") { UseShellExecute = true };
+            try
+            {
+                var dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) psi.WorkingDirectory = dir;
+            }
+            catch { }
+            Process.Start(psi);
+        }
+    }
+}

@@ -1,0 +1,127 @@
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using TouchDeck.Core;
+using WinForms = System.Windows.Forms;
+
+namespace TouchDeck
+{
+    public partial class App : Application
+    {
+        Mutex? _single;
+        WinForms.NotifyIcon? _tray;
+        DispatcherTimer? _displayDebounce;
+
+        protected override async void OnStartup(StartupEventArgs e)
+        {
+            base.OnStartup(e);
+
+            _single = new Mutex(true, @"Local\TouchDeck.SingleInstance", out bool first);
+            if (!first)
+            {
+                MessageBox.Show("TouchDeck is already running — look for its icon in the system tray.", "TouchDeck");
+                Shutdown();
+                return;
+            }
+
+            DispatcherUnhandledException += (_, ex) =>
+            {
+                AppHost.Log(ex.Exception);
+                AppHost.Deck?.Toast("Something went wrong — details in error.log");
+                ex.Handled = true; // keep running
+            };
+            AppDomain.CurrentDomain.UnhandledException += (_, ex) => { if (ex.ExceptionObject is Exception x) AppHost.Log(x); };
+
+            var cfg = ConfigStore.Load(out bool firstRun, out string? warning);
+            AppHost.Init(cfg);
+            if (firstRun) AppHost.SaveNow();
+            AutoStart.Apply(cfg.StartWithWindows);
+
+            await AppHost.Media.InitAsync();
+            CreateTray();
+            AppHost.RecreateDeck();
+
+            // Re-detect the touchscreen when monitors are plugged/unplugged or resolution changes.
+            _displayDebounce = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            _displayDebounce.Tick += (_, _) => { _displayDebounce.Stop(); AppHost.RecreateDeck(); };
+            SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+
+            if (warning != null) MessageBox.Show(warning, "TouchDeck");
+            bool autostarted = e.Args.Contains("--autostart");
+            if (firstRun)
+            {
+                AppHost.OpenEditor();
+                if (AppHost.Deck?.IsPreview == true)
+                    ShowBalloon("No second screen found yet", "The deck is showing in a preview window. It moves to the touchscreen automatically when you plug it in.");
+            }
+            else if (!autostarted && AppHost.Deck?.IsPreview == true)
+            {
+                ShowBalloon("TouchDeck is running", "Touchscreen not found, so the deck is in a preview window.");
+            }
+        }
+
+        void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
+        {
+            _displayDebounce?.Stop();
+            _displayDebounce?.Start();
+        });
+
+        void CreateTray()
+        {
+            System.Drawing.Icon? icon = null;
+            try
+            {
+                var res = GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
+                if (res != null) icon = new System.Drawing.Icon(res.Stream);
+            }
+            catch { }
+
+            var menu = new WinForms.ContextMenuStrip();
+            menu.Items.Add("Edit keys…", null, (_, _) => Dispatcher.Invoke(() => AppHost.OpenEditor()));
+            menu.Items.Add("Settings…", null, (_, _) => Dispatcher.Invoke(() => AppHost.OpenEditor(settings: true)));
+            menu.Items.Add("Restart deck (re-detect screen)", null, (_, _) => Dispatcher.Invoke(AppHost.RecreateDeck));
+            menu.Items.Add(new WinForms.ToolStripSeparator());
+            menu.Items.Add("Open settings folder", null, (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{ConfigStore.Folder}\"") { UseShellExecute = true }); } catch { }
+            });
+            menu.Items.Add(new WinForms.ToolStripSeparator());
+            menu.Items.Add("Exit TouchDeck", null, (_, _) => Dispatcher.Invoke(ExitApp));
+
+            _tray = new WinForms.NotifyIcon
+            {
+                Icon = icon ?? System.Drawing.SystemIcons.Application,
+                Text = "TouchDeck",
+                Visible = true,
+                ContextMenuStrip = menu,
+            };
+            _tray.DoubleClick += (_, _) => Dispatcher.Invoke(() => AppHost.OpenEditor());
+        }
+
+        void ShowBalloon(string title, string text)
+        {
+            try { _tray?.ShowBalloonTip(5000, title, text, WinForms.ToolTipIcon.Info); } catch { }
+        }
+
+        void ExitApp()
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            AppHost.SaveNow();
+            AppHost.Obs.Stop();
+            AppHost.Stats.Dispose();
+            if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
+            Shutdown();
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
+            try { _single?.ReleaseMutex(); } catch { }
+            base.OnExit(e);
+        }
+    }
+}

@@ -1,0 +1,96 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Threading;
+using TouchDeck.Core;
+using TouchDeck.Services;
+using TouchDeck.UI;
+
+namespace TouchDeck
+{
+    /// <summary>Holds the app's shared state and services.</summary>
+    public static class AppHost
+    {
+        public static AppConfig Config { get; set; } = new();
+        public static ObsClient Obs { get; } = new();
+        public static MediaService Media { get; } = new();
+        public static StatsService Stats { get; private set; } = null!;
+        public static ActionRunner Runner { get; private set; } = null!;
+        public static DeckWindow? Deck { get; private set; }
+        public static EditorWindow? Editor { get; private set; }
+
+        static DispatcherTimer? _saveTimer;
+
+        public static void Init(AppConfig cfg)
+        {
+            Config = cfg;
+            Stats = new StatsService();
+            Runner = new ActionRunner(Obs, Media);
+            _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+            _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveNow(); };
+            ApplyObsSettings();
+        }
+
+        /// <summary>Call after editing Config. Saves shortly after and refreshes the deck.</summary>
+        public static void ConfigChanged(bool recreateDeck = false)
+        {
+            Config.Normalize();
+            _saveTimer?.Stop();
+            _saveTimer?.Start();
+            if (recreateDeck) RecreateDeck();
+            else Deck?.Rebuild();
+        }
+
+        public static void SaveNow()
+        {
+            try { ConfigStore.Save(Config); }
+            catch (Exception ex) { Log(ex); Deck?.Toast("Couldn't save settings: " + ex.Message); }
+        }
+
+        public static void ApplyObsSettings()
+        {
+            if (Config.ObsEnabled) Obs.Start(Config.ObsHost, Config.ObsPort, Config.ObsPassword);
+            else Obs.Stop();
+        }
+
+        /// <summary>Close and reopen the deck window (needed when the target monitor or preview mode changes).</summary>
+        public static void RecreateDeck()
+        {
+            var old = Deck;
+            Deck = null;
+            try { old?.Close(); } catch { }
+            Deck = new DeckWindow();
+            Deck.Show();
+        }
+
+        public static void OpenEditor(int? page = null, int? row = null, int? col = null, bool settings = false)
+        {
+            if (Editor == null || !Editor.IsLoaded)
+            {
+                Editor = new EditorWindow();
+                Editor.Closed += (_, _) => Editor = null;
+                Editor.Show();
+            }
+            if (Editor.WindowState == WindowState.Minimized) Editor.WindowState = WindowState.Normal;
+            Editor.Activate();
+            if (page.HasValue && row.HasValue && col.HasValue) Editor.SelectButton(page.Value, row.Value, col.Value);
+            if (settings) Editor.ShowSettingsTab();
+        }
+
+        /// <summary>Names of OBS inputs used by mute buttons, so their state can be shown.</summary>
+        public static string[] MuteInputsInUse() => Config.Pages.SelectMany(p => p.Buttons)
+            .Where(b => b.Action == ActionType.ObsToggleMute && !string.IsNullOrWhiteSpace(b.Value))
+            .Select(b => b.Value).Distinct().ToArray();
+
+        public static void Log(Exception ex)
+        {
+            try
+            {
+                Directory.CreateDirectory(ConfigStore.Folder);
+                File.AppendAllText(Path.Combine(ConfigStore.Folder, "error.log"), $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\r\n\r\n");
+            }
+            catch { }
+        }
+    }
+}
