@@ -19,6 +19,7 @@ namespace TouchDeck.Services
     ///   url https://example.com
     ///   media playpause | next | previous | stop | volumeup | volumedown | mute
     ///   volume 40               set PC volume to 40 %
+    ///   mic mute | mic unmute | mic toggle   (Windows-wide microphone mute)
     ///   obs.scene Gaming | obs.stream | obs.record | obs.mute Mic/Aux
     ///   page next | page prev | page 3 | folder 4 | back
     ///   screensaver
@@ -28,7 +29,7 @@ namespace TouchDeck.Services
         public static readonly string Help =
             "One step per line:\n" +
             "key Ctrl+Shift+M · type hello · wait 500 · launch C:\\path\\app.exe · url https://…\n" +
-            "media playpause|next|previous|stop|volumeup|volumedown|mute · volume 40\n" +
+            "media playpause|next|previous|stop|volumeup|volumedown|mute · volume 40 · mic mute|unmute|toggle\n" +
             "obs.scene Gaming · obs.stream · obs.record · obs.mute Mic/Aux\n" +
             "page next|prev|3 · folder 4 · back · screensaver · # comment";
 
@@ -72,6 +73,11 @@ namespace TouchDeck.Services
                     case "media":
                         if (Enum.TryParse<MediaCommand>(arg, true, out var mc)) step = new() { Action = ActionType.Media, Media = mc };
                         break;
+                    case "mic":
+                        // mic mute | mic unmute | mic toggle  (mutes it in Windows for every app)
+                        var audio = AppHost.Audio;
+                        audio.MicMuted = arg.ToLowerInvariant() switch { "mute" or "off" => true, "unmute" or "on" => false, _ => !audio.MicMuted };
+                        continue;
                     case "volume":
                         if (double.TryParse(arg.TrimEnd('%'), out var vol)) AppHost.Audio.MasterVolume = (float)Math.Clamp(vol / 100, 0, 1);
                         continue;

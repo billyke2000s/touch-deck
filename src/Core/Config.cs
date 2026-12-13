@@ -28,6 +28,7 @@ namespace TouchDeck.Core
         Macro,       // several steps from a small script (see MacroRunner)
         OpenFolder,  // open a folder page (TargetPage)
         Back,        // leave a folder / go back to the previous page
+        MicMute,     // mute/unmute the microphone in Windows (every app: Discord, OBS, games…)
     }
 
     /// <summary>What a cell on the deck is. Keys are 1 widget type; the rest can span several cells.</summary>
@@ -151,7 +152,7 @@ namespace TouchDeck.Core
 
     public sealed class AppConfig
     {
-        public int Version { get; set; } = 2;
+        public int Version { get; set; } = 3;
         public int Rows { get; set; } = 3;
         public int Cols { get; set; } = 6;
         /// <summary>Windows device name of the touchscreen, e.g. \\.\DISPLAY2. Empty = auto-detect.</summary>
@@ -234,6 +235,17 @@ namespace TouchDeck.Core
                     if (!Pages.Any(x => x.Name == p.Name)) Pages.Add(p);
                 Version = 2;
             }
+            if (Version < 3)
+            {
+                // v0.2 → v0.3: the default "Mute mic" keys were OBS-only; make them mute the mic everywhere
+                foreach (var b in Pages.SelectMany(p => p.Buttons))
+                    if (b.Action == ActionType.ObsToggleMute && b.Label == "Mute mic" && b.Value == "Mic/Aux")
+                    {
+                        b.Action = ActionType.MicMute;
+                        b.Value = "";
+                    }
+                Version = 3;
+            }
             foreach (var p in Pages)
             {
                 p.Buttons ??= new();
@@ -273,7 +285,7 @@ namespace TouchDeck.Core
                     B(1,1,"Record","glyph:E7C8",red,ActionType.ObsToggleRecord),
                     B(1,2,"Scene: Gaming","glyph:E7FC",pink,ActionType.ObsScene,"Gaming"),
                     B(1,3,"Scene: BRB","glyph:E823",pink,ActionType.ObsScene,"BRB"),
-                    B(1,4,"Mute mic","glyph:E720",amber,ActionType.ObsToggleMute,"Mic/Aux"),
+                    B(1,4,"Mute mic","glyph:E720",amber,ActionType.MicMute),
                     B(1,5,"Mute all","glyph:E74F",cyan,ActionType.Media, media: MediaCommand.Mute),
 
                     B(2,0,"Clock","",slate,ActionType.ShowAmbient, tile: TileKind.Clock),
@@ -325,7 +337,7 @@ namespace TouchDeck.Core
                     W(WidgetType.ObsPreview, 0, 0, 3, 2),
                     B(0,3,"Go live","glyph:E714",red,ActionType.ObsToggleStream),
                     B(0,4,"Record","glyph:E7C8",red,ActionType.ObsToggleRecord),
-                    B(0,5,"Mute mic","glyph:E720",amber,ActionType.ObsToggleMute,"Mic/Aux"),
+                    B(0,5,"Mute mic","glyph:E720",amber,ActionType.MicMute),
                     B(1,3,"Gaming","glyph:E7FC",pink,ActionType.ObsScene,"Gaming"),
                     B(1,4,"BRB","glyph:E823",pink,ActionType.ObsScene,"BRB"),
                     B(1,5,"Starting","glyph:E768",pink,ActionType.ObsScene,"Starting Soon"),

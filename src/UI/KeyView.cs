@@ -18,6 +18,7 @@ namespace TouchDeck.UI
         TextBlock? _npTitle, _npArtist, _npIcon;
         Border? _npBar;
         Ellipse? _stateDot;
+        Line? _muteSlash;
         bool _active;
 
         // swipe-to-change-volume overlay
@@ -32,7 +33,7 @@ namespace TouchDeck.UI
             Config = b;
             Cfg = cfg;
             _clock = _clockSub = _gaugeValue = _gaugeSub = _npTitle = _npArtist = _npIcon = _volText = null;
-            _gauge = null; _art = null; _npBar = null; _stateDot = null; _active = false; _volOverlay = _volFill = null;
+            _gauge = null; _art = null; _npBar = null; _stateDot = null; _muteSlash = null; _active = false; _volOverlay = _volFill = null;
             FaceContent.Children.Clear();
             Face.Effect = null;
             if (b == null) { SetFaceStyle(Colors.Gray, empty: true); return; }
@@ -56,7 +57,18 @@ namespace TouchDeck.UI
                     break;
             }
 
-            if (b.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord or ActionType.ObsToggleMute or ActionType.ObsScene || b.IsToggle)
+            if (b.Action == ActionType.MicMute && b.Tile == TileKind.Normal)
+            {
+                // red slash across the icon while the mic is muted
+                _muteSlash = new Line
+                {
+                    X1 = 52, Y1 = 34, X2 = 148, Y2 = 130, Stroke = Theme.Brush(Color.FromRgb(0xFF, 0x3B, 0x4E)), StrokeThickness = 11,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Visibility = Visibility.Collapsed,
+                };
+                FaceContent.Children.Add(Wrap200(_muteSlash));
+            }
+
+            if (b.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord or ActionType.ObsToggleMute or ActionType.ObsScene or ActionType.MicMute || b.IsToggle)
             {
                 _stateDot = new Ellipse
                 {
@@ -230,6 +242,13 @@ namespace TouchDeck.UI
         void UpdateObsState(ObsClient obs)
         {
             if (Config == null || _stateDot == null || Config.IsToggle) return;
+            if (Config.Action == ActionType.MicMute)
+            {
+                bool muted = AppHost.Audio.MicMuted;
+                if (_muteSlash != null) _muteSlash.Visibility = muted ? Visibility.Visible : Visibility.Collapsed;
+                if (muted != _active) SetState(muted, pulse: false, green: false);
+                return;
+            }
             bool active = obs.Connected && Config.Action switch
             {
                 ActionType.ObsToggleStream => obs.Streaming,

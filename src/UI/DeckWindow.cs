@@ -149,6 +149,7 @@ namespace TouchDeck.UI
             r.OpenFolder += OpenFolder;
             r.Back += GoBack;
             r.ShowAmbient += ShowAmbientNow;
+            r.MicChanged += OnMicChanged;
             AppHost.Obs.StateChanged += OnObsChanged;
             AppHost.Media.Changed += OnMediaChanged;
         }
@@ -167,6 +168,7 @@ namespace TouchDeck.UI
             r.OpenFolder -= OpenFolder;
             r.Back -= GoBack;
             r.ShowAmbient -= ShowAmbientNow;
+            r.MicChanged -= OnMicChanged;
             AppHost.Obs.StateChanged -= OnObsChanged;
             AppHost.Media.Changed -= OnMediaChanged;
             _source?.RemoveHook(WndProc);
@@ -719,6 +721,7 @@ namespace TouchDeck.UI
         }
 
         void OnMediaChanged() => Dispatcher.InvokeAsync(UpdateLive);
+        void OnMicChanged() => Dispatcher.InvokeAsync(UpdateLive);
 
         void OnObsChanged()
         {

@@ -15,7 +15,7 @@ namespace TouchDeck.Services
         public event Action<string>? Message;  // short feedback text for the deck
         public event Action? NextPage, PreviousPage, ShowAmbient;
         public event Action<int>? GoToPage, OpenFolder;
-        public event Action? Back;
+        public event Action? Back, MicChanged;
 
         public void Report(string message) => Message?.Invoke(message);
 
@@ -84,6 +84,11 @@ namespace TouchDeck.Services
                     case ActionType.Macro: await MacroRunner.RunAsync(b.Value, this); break;
                     case ActionType.OpenFolder: OpenFolder?.Invoke(b.TargetPage); break;
                     case ActionType.Back: Back?.Invoke(); break;
+                    case ActionType.MicMute:
+                        if (!AppHost.Audio.HasMic) { Message?.Invoke("No microphone found"); break; }
+                        AppHost.Audio.MicMuted = !AppHost.Audio.MicMuted;
+                        MicChanged?.Invoke();
+                        break;
                 }
             }
             catch (Exception ex)

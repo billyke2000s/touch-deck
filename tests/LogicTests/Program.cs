@@ -13,7 +13,7 @@ void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + 
 
 // ---- config, migration, layout ----
 var cfg = new AppConfig(); cfg.Normalize();
-Check(cfg.Pages.Count == 4 && cfg.Version == 2, "fresh config has 4 default pages, version 2");
+Check(cfg.Pages.Count == 4 && cfg.Version == 3, "fresh config has 4 default pages, version 3");
 var tmp = Path.GetTempFileName();
 File.WriteAllText(tmp, ConfigStore.Serialize(cfg));
 var back = ConfigStore.LoadFrom(tmp);
@@ -23,11 +23,21 @@ Check(back.Pages[2].Buttons.First(b => b.Widget == WidgetType.Visualizer).Prop("
 var v1 = new AppConfig { Version = 1 };
 v1.Pages.Add(new PageConfig { Name = "Mine" });
 v1.Pages[0].Set(new ButtonConfig { Label = "X", Action = ActionType.Hotkey, Value = "F13" }, 0, 0);
-File.WriteAllText(tmp, ConfigStore.Serialize(v1).Replace("\"Version\": 2", "\"Version\": 1"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v1).Replace("\"Version\": 3", "\"Version\": 1"));
 var mig = ConfigStore.LoadFrom(tmp);
-Check(mig.Version == 2 && mig.Pages.Select(p => p.Name).SequenceEqual(new[] { "Mine", "Widgets", "Stream" }), "v0.1 config migrates, keeping user pages");
+Check(mig.Version == 3 && mig.Pages.Select(p => p.Name).SequenceEqual(new[] { "Mine", "Widgets", "Stream" }), "v0.1 config migrates, keeping user pages");
 mig.Normalize();
 Check(mig.Pages.Count == 3, "migration doesn't run twice");
+
+// v0.2 → v0.3: default OBS-only "Mute mic" keys become Windows-wide mic mute; custom OBS mutes untouched
+var v2 = new AppConfig { Version = 2 };
+v2.Pages.Add(new PageConfig { Name = "P" });
+v2.Pages[0].Set(new ButtonConfig { Label = "Mute mic", Action = ActionType.ObsToggleMute, Value = "Mic/Aux" }, 0, 0);
+v2.Pages[0].Set(new ButtonConfig { Label = "Mute game", Action = ActionType.ObsToggleMute, Value = "Game Audio" }, 0, 1);
+File.WriteAllText(tmp, ConfigStore.Serialize(v2).Replace("\"Version\": 3", "\"Version\": 2"));
+var m3 = ConfigStore.LoadFrom(tmp);
+Check(m3.Pages[0].Get(0, 0)!.Action == ActionType.MicMute && m3.Pages[0].Get(0, 1)!.Action == ActionType.ObsToggleMute, "v0.2 'Mute mic' key becomes system-wide mic mute; other OBS mutes kept");
+Check(cfg.Pages.SelectMany(p => p.Buttons).Where(b => b.Label == "Mute mic").All(b => b.Action == ActionType.MicMute), "default Mute mic keys use system-wide mute");
 
 var page = new PageConfig();
 var w = new ButtonConfig { Widget = WidgetType.Mixer, Row = 0, Col = 2, RowSpan = 2, ColSpan = 2 };

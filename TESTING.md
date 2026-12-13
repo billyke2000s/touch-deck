@@ -12,7 +12,7 @@
 - Minecraft ping against a fake server
 - Weather code mapping
 
-Last run: **17/17 passed** (Linux, .NET 8).
+Last run: **19/19 passed** (Linux, .NET 8).
 
 Everything below needs Windows and hasn't been run yet. Note what fails and include `%APPDATA%\TouchDeck\error.log`.
 
@@ -35,10 +35,15 @@ Everything below needs Windows and hasn't been run yet. Note what fails and incl
    - Try each background, the click sound, and each screensaver style (set idle to 15 s).
    - Set a weather city and a photo folder.
    - Export and then import your layout.
-6. **OBS:** connect it. On the Stream page, check the live preview and the LIVE / REC badges. Check that the BRB timer switches scenes.
-7. **Integrations:** add a Web panel (for example Twitch popout chat), Webcam, Weather, Twitch, Minecraft (your server) and Proxmox (with an API token) widget.
-8. **FPS:** start MSI Afterburner / RTSS and a game, and check that the FPS gauge and graph show values.
-9. Restart the PC. Check that TouchDeck starts by itself and doesn't steal focus.
+6. **Mic mute:** press "Mute mic", then check:
+   - Windows Sound settings shows the mic muted, and Discord and OBS show no input
+   - The key shows a red slash
+   - Pressing it again unmutes
+   - Muting from Windows itself also updates the key within about a second
+7. **OBS:** connect it. On the Stream page, check the live preview and the LIVE / REC badges. Check that the BRB timer switches scenes.
+8. **Integrations:** add a Web panel (for example Twitch popout chat), Webcam, Weather, Twitch, Minecraft (your server) and Proxmox (with an API token) widget.
+9. **FPS:** start MSI Afterburner / RTSS and a game, and check that the FPS gauge and graph show values.
+10. Restart the PC. Check that TouchDeck starts by itself and doesn't steal focus.
 
 ## With the touchscreen
 

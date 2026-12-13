@@ -2,7 +2,7 @@
 
 A touchscreen command centre for Windows: stream-deck keys, live widgets and an animated screensaver, on a small HDMI + USB touchscreen. Touching it **doesn't take focus from your game** and **doesn't move your mouse**.
 
-> **Status: v0.2, untested on real hardware.** It was built on Linux for Windows x64. The cross-platform logic tests pass (`tests/LogicTests`). The app itself has **not been run on Windows or with the touchscreen yet**. See [TESTING.md](TESTING.md).
+> **Status: v0.3, untested on real hardware.** It was built on Linux for Windows x64. The cross-platform logic tests pass (`tests/LogicTests`). The app itself has **not been run on Windows or with the touchscreen yet**. See [TESTING.md](TESTING.md).
 
 ## What's in it
 
@@ -16,7 +16,8 @@ A touchscreen command centre for Windows: stream-deck keys, live widgets and an 
 - **Actions:**
   - Hotkeys (sent to your game as scan codes), type text, open a program, file or website
   - Media and volume
-  - OBS: scene, stream, record, mute a source
+  - **Mute mic everywhere** (mutes the microphone in Windows, so Discord, OBS and games all go silent)
+  - OBS: scene, stream, record, mute a source (OBS only)
   - Pages, folders and Back, show the screensaver
   - **Macros:** several steps written as a small script (see below)
 - **Toggle keys:** an off look and an on look (label, icon, colour), and optionally a different action when switching off.
@@ -63,6 +64,7 @@ launch C:\Games\thing.exe -args
 url https://twitch.tv
 media playpause           # next / previous / stop / volumeup / volumedown / mute
 volume 40                 # set PC volume to 40 %
+mic toggle                # mic mute / mic unmute (Windows-wide)
 obs.scene BRB
 obs.mute Mic/Aux
 obs.stream                # also obs.record

@@ -74,6 +74,44 @@ namespace TouchDeck.Services
             set { try { if (Device != null) Device.AudioEndpointVolume.Mute = value; } catch { } }
         }
 
+        // ---------------------------------------------------------------- microphone
+        /// <summary>Mute state of the default microphone. Setting it mutes the device in Windows itself,
+        /// so every app (Discord, OBS, games, browsers) hears nothing. Both the default and the default
+        /// "communications" microphone are muted, in case they are different devices.</summary>
+        public bool MicMuted
+        {
+            get
+            {
+                try
+                {
+                    using var d = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+                    return d.AudioEndpointVolume.Mute;
+                }
+                catch { return false; }
+            }
+            set
+            {
+                foreach (var role in new[] { Role.Console, Role.Communications })
+                {
+                    try
+                    {
+                        using var d = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, role);
+                        d.AudioEndpointVolume.Mute = value;
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        public bool HasMic
+        {
+            get
+            {
+                try { using var d = _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console); return true; }
+                catch { return false; }
+            }
+        }
+
         // ---------------------------------------------------------------- per-app sessions
         /// <summary>Apps with an audio session. Sessions of the same program are merged.</summary>
         public List<AudioApp> GetApps(bool includeMaster, bool refresh = true)

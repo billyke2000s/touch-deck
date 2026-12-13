@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+- **Mute mic now mutes your microphone in Windows**, so it's silent for every app (Discord, OBS, games, browsers). It mutes both the default and the default communications mic. The key shows a red slash and border while muted, and stays in sync if you mute some other way.
+- OBS-only muting is still available as "OBS only: mute / unmute a source".
+- Existing default "Mute mic" keys are switched over automatically. Your own OBS mute keys are left alone.
+- New macro command: `mic mute | mic unmute | mic toggle`.
+
 ## 0.2.0
 - **Layout engine:** tiles can be keys or widgets spanning several cells. The editor builds a widget's options from its schema.
 - **New widgets:** now playing (with seek and controls), audio visualiser, volume mixer, PC sensors, history graph, clock (digital or analog), OBS preview, web panel, webcam, weather, timer/stopwatch/BRB, photo frame, Twitch stats, Minecraft server, Proxmox.
