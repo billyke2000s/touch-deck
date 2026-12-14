@@ -144,7 +144,7 @@ dotnet publish src/TouchDeck.csproj -c Release -r win-x64 --self-contained true 
 dotnet run --project tests/LogicTests        # logic tests (any OS)
 ```
 
-On GitHub, `.github/workflows/build.yml` builds the exe on every push. A `v*` tag attaches the exe to a release. TouchDeck checks `billyke2000s/touch-deck` releases for updates (changeable in Settings → Updates).
+On GitHub, `.github/workflows/build.yml` builds the exe on every push. Publishing a GitHub release (e.g. tag `v0.5.1`) builds the exe and attaches it to that release. TouchDeck checks `billyke2000s/touch-deck` releases for updates (changeable in Settings → Updates).
 
 ## Download
 Get the latest `TouchDeck.exe` from the [Releases page](https://github.com/billyke2000s/touch-deck/releases).
