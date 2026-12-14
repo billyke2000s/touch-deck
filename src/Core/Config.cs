@@ -268,7 +268,7 @@ namespace TouchDeck.Core
 
         // ---- updates ----
         /// <summary>GitHub "owner/repo" to check for new releases ("" = don't check).</summary>
-        public string UpdateRepo { get; set; } = "billyke2000s/TouchDeck";
+        public string UpdateRepo { get; set; } = "billyke2000s/touch-deck";
         public bool SetupDone { get; set; } = false;
 
         [JsonIgnore]

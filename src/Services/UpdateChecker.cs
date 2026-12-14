@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace TouchDeck.Services
 {
-    /// <summary>Checks a GitHub repo's latest release (e.g. billyke2000s/TouchDeck) for a newer version.</summary>
+    /// <summary>Checks a GitHub repo's latest release (e.g. billyke2000s/touch-deck) for a newer version.</summary>
     public static class UpdateChecker
     {
         public sealed record Result(bool Newer, string Latest, string Url, string Message);
