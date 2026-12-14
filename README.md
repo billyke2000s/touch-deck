@@ -2,7 +2,7 @@
 
 A touchscreen command centre for Windows: stream-deck keys, live widgets and an animated screensaver, on a small HDMI + USB touchscreen. Touching it **doesn't take focus from your game** and **doesn't move your mouse**.
 
-> **Status: v0.4, untested on real hardware.** It was built on Linux for Windows x64. The cross-platform logic tests pass (`tests/LogicTests`). The app itself has **not been run on Windows or with the touchscreen yet**. See [TESTING.md](TESTING.md).
+> **Status: v0.5, untested on real hardware.** It was built on Linux for Windows x64. The cross-platform logic tests pass (`tests/LogicTests`). The app itself has **not been run on Windows or with the touchscreen yet**. See [TESTING.md](TESTING.md).
 
 ## What's in it
 
@@ -23,6 +23,15 @@ A touchscreen command centre for Windows: stream-deck keys, live widgets and an 
   - Experimental: create a Game Capture scene in OBS for a new Steam game.
 - The **OBS scenes** widget shows the active set's roles (plus a set switcher), or every OBS scene live.
 
+### Twitch
+- One-time setup: dev.twitch.tv/console → Register Your Application. Use any name, OAuth Redirect URL `http://localhost`, Category Application Integration, **Client Type: Public**. Paste the Client ID into Settings → Twitch and press **Sign in**. You approve a code at twitch.tv/activate, so TouchDeck never sees your password.
+- **Keys:** clip that, stream marker, run ad, shoutout, set title/category.
+- **Alerts on the deck:** follows, subs/gifts, bits and raids, with sound, even over the screensaver.
+- **Auto title and category:** each scene set can have a Twitch title and category. When a game activates its set, your stream info updates. If a set has no category, the game's name is used.
+
+### Phone remote
+Settings → Phone remote → on. Open the address it shows on your phone (same Wi-Fi) and enter the PIN. Allow TouchDeck through Windows Firewall on **Private** networks when asked. Keys look exactly like the deck.
+
 ### Keys
 - **Actions:**
   - Hotkeys (sent to your game as scan codes), type text, open a program, file or website
@@ -31,6 +40,8 @@ A touchscreen command centre for Windows: stream-deck keys, live widgets and an 
   - OBS: scene, stream, record, mute a source (OBS only)
   - Pages, folders and Back, show the screensaver
   - **Macros:** several steps written as a small script (see below)
+- **Hold actions:** holding a key for ½ s runs a second macro (e.g. tap = Gameplay scene, hold = BRB + mute). Holding 2.5 s still opens the editor.
+- **Cycle keys:** several states with their own look and steps, e.g. a Quiet / Normal / Loud volume key.
 - **Toggle keys:** an off look and an on look (label, icon, colour), and optionally a different action when switching off.
 - **Swipe for volume:** swipe up or down on a key to change PC volume.
 - **Icons:** Segoe icons, emoji, any image, **animated GIFs**, or the program's own icon automatically for "Open program" keys.
@@ -54,6 +65,9 @@ A touchscreen command centre for Windows: stream-deck keys, live widgets and an 
 | Twitch stats | Live or offline, viewers, uptime, title (via DecAPI) |
 | Minecraft server | Players online and names, MOTD, ping, icon. No plugin needed |
 | Proxmox | Node CPU and RAM gauges, uptime, VMs and containers (API token) |
+| OBS scenes | Role buttons for the active scene set plus a set switcher, or every OBS scene live |
+| Mic meter | Live mic level in dB with peak hold. Tap it to mute everywhere |
+| Stream health | Live time, bitrate, dropped frames, congestion, OBS FPS and CPU. Turns red when frames drop |
 
 ### Screensaver
 Styles are **Dashboard** (clock, music, weather, gauges, graph), **Now playing**, **Audio visualiser**, **Sensor panel**, **Photo frame**, **Big clock**, **Auto**, or **Cycle** (rotates through them). A tap wakes it without pressing anything.
@@ -76,6 +90,9 @@ url https://twitch.tv
 media playpause           # next / previous / stop / volumeup / volumedown / mute
 volume 40                 # set PC volume to 40 %
 mic toggle                # mic mute / mic unmute (Windows-wide)
+if live: role BRB         # conditions: live, recording, muted, obs, game, game Apex, set X, scene X
+if not live: media playpause
+powershell Start-Process notepad   # also: cmd <command>  (runs hidden)
 obs.scene BRB             # one exact scene
 role BRB                  # the active scene set's BRB scene
 set Christmas             # make a scene set active

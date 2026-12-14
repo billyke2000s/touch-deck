@@ -28,11 +28,13 @@ namespace TouchDeck.Services
     public static class MacroRunner
     {
         public static readonly string Help =
-            "One step per line:\n" +
+            "One step per line. Put  if live:  /  if not live:  in front to make a step conditional\n" +
+            "(conditions: live, recording, muted, obs, game, game Apex, set Christmas, scene BRB).\n" +
             "key Ctrl+Shift+M · type hello · wait 500 · launch C:\\path\\app.exe · url https://…\n" +
             "media playpause|next|previous|stop|volumeup|volumedown|mute · volume 40 · mic mute|unmute|toggle\n" +
             "obs.scene Gaming · role BRB · set Christmas · obs.stream · obs.record · obs.mute Mic/Aux\n" +
-            "page next|prev|3 · folder 4 · back · screensaver · # comment";
+            "page next|prev|3 · folder 4 · back · screensaver · # comment\n" +
+            "powershell <command> · cmd <command>  (runs hidden)";
 
         public static async Task RunAsync(string script, ActionRunner runner)
         {
@@ -43,6 +45,19 @@ namespace TouchDeck.Services
                 lineNo++;
                 var line = raw.Trim();
                 if (line.Length == 0 || line.StartsWith('#')) continue;
+                // conditions:  if live: obs.scene BRB   /   if not game: media playpause
+                bool skip = false;
+                while (line.StartsWith("if ", StringComparison.OrdinalIgnoreCase))
+                {
+                    int colon = line.IndexOf(':');
+                    if (colon < 0) break;
+                    var cond = line[3..colon].Trim();
+                    line = line[(colon + 1)..].Trim();
+                    bool negate = cond.StartsWith("not ", StringComparison.OrdinalIgnoreCase) || cond.StartsWith("!");
+                    if (negate) cond = cond.StartsWith("!") ? cond[1..].Trim() : cond[4..].Trim();
+                    if (Check(cond) == negate) skip = true;
+                }
+                if (skip || line.Length == 0) continue;
                 int sp = line.IndexOf(' ');
                 string cmd = (sp < 0 ? line : line[..sp]).ToLowerInvariant();
                 string arg = sp < 0 ? "" : line[(sp + 1)..].Trim();
@@ -71,6 +86,11 @@ namespace TouchDeck.Services
                             break;
                         }
                     case "url": step = new() { Action = ActionType.OpenUrl, Value = arg }; break;
+                    case "powershell":
+                    case "cmd":
+                        RunHidden(cmd == "cmd" ? "cmd.exe" : "powershell.exe",
+                            cmd == "cmd" ? "/c " + arg : "-NoProfile -ExecutionPolicy Bypass -Command " + Quote(arg));
+                        continue;
                     case "media":
                         if (Enum.TryParse<MediaCommand>(arg, true, out var mc)) step = new() { Action = ActionType.Media, Media = mc };
                         break;
@@ -102,6 +122,38 @@ namespace TouchDeck.Services
                 if (step == null) { runner.Report($"Macro line {lineNo}: don't understand \"{line}\""); continue; }
                 await runner.RunAsync(step);
             }
+        }
+
+        /// <summary>Evaluate a macro condition.</summary>
+        public static bool Check(string cond)
+        {
+            var obs = AppHost.Obs;
+            var parts = cond.Split(' ', 2, StringSplitOptions.TrimEntries);
+            string what = parts[0].ToLowerInvariant(), arg = parts.Length > 1 ? parts[1] : "";
+            return what switch
+            {
+                "live" or "streaming" => obs.Connected && obs.Streaming,
+                "recording" => obs.Connected && obs.Recording,
+                "muted" => AppHost.Audio.MicMuted,
+                "obs" => obs.Connected,
+                "game" => arg.Length == 0 ? AppHost.Games.Current != null
+                          : AppHost.Games.Current?.Name.Contains(arg, StringComparison.OrdinalIgnoreCase) == true
+                            || (SceneLogic.SetForGame(AppHost.Config, AppHost.Games.Current ?? new GameInfo("", 0, ""))?.Name.Equals(arg, StringComparison.OrdinalIgnoreCase) ?? false),
+                "set" => AppHost.Config.ActiveSceneSet.Equals(arg, StringComparison.OrdinalIgnoreCase),
+                "scene" => obs.CurrentScene.Equals(arg, StringComparison.OrdinalIgnoreCase),
+                _ => false,
+            };
+        }
+
+        static string Quote(string s) => "\"" + s.Replace("\"", "\\\"") + "\"";
+
+        static void RunHidden(string exe, string args)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden });
+            }
+            catch (Exception ex) { AppHost.Log(ex); }
         }
     }
 

@@ -39,7 +39,8 @@ namespace TouchDeck.UI
             if (b == null) { SetFaceStyle(Colors.Gray, empty: true); return; }
 
             bool on = b.IsToggle && b.ToggleOn;
-            var colorText = on && !string.IsNullOrWhiteSpace(b.OnColor) ? b.OnColor : b.Color;
+            KeyState? st = b.Action == ActionType.Cycle && b.States.Count > 0 ? b.States[Math.Clamp(b.StateIndex, 0, b.States.Count - 1)] : null;
+            var colorText = st != null && !string.IsNullOrWhiteSpace(st.Color) ? st.Color : on && !string.IsNullOrWhiteSpace(b.OnColor) ? b.OnColor : b.Color;
             SetFaceStyle(Theme.Parse(colorText, Theme.Accent(cfg)));
             AddGloss();
 
@@ -51,8 +52,8 @@ namespace TouchDeck.UI
                 case TileKind.Ram: BuildGauge("RAM", Color.FromRgb(0xFF, 0x5C, 0x93)); break;
                 case TileKind.NowPlaying: BuildNowPlaying(); break;
                 default:
-                    var label = on && !string.IsNullOrWhiteSpace(b.OnLabel) ? b.OnLabel : b.Label;
-                    var icon = on && !string.IsNullOrWhiteSpace(b.OnIcon) ? b.OnIcon : b.Icon;
+                    var label = st != null && st.Label.Length > 0 ? st.Label : on && !string.IsNullOrWhiteSpace(b.OnLabel) ? b.OnLabel : b.Label;
+                    var icon = st != null && st.Icon.Length > 0 ? st.Icon : on && !string.IsNullOrWhiteSpace(b.OnIcon) ? b.OnIcon : b.Icon;
                     BuildNormal(label, icon, b);
                     break;
             }
@@ -68,7 +69,8 @@ namespace TouchDeck.UI
                 FaceContent.Children.Add(Wrap200(_muteSlash));
             }
 
-            if (b.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord or ActionType.ObsToggleMute or ActionType.ObsScene or ActionType.MicMute or ActionType.SceneRole or ActionType.SceneSet || b.IsToggle)
+            if (b.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord or ActionType.ObsToggleMute or ActionType.ObsScene or ActionType.MicMute or ActionType.SceneRole or ActionType.SceneSet
+                or ActionType.ObsToggleReplay or ActionType.ObsToggleVirtualCam or ActionType.ObsToggleStudioMode or ActionType.ObsToggleSource or ActionType.ObsToggleFilter || b.IsToggle)
             {
                 _stateDot = new Ellipse
                 {
@@ -77,6 +79,15 @@ namespace TouchDeck.UI
                 };
                 FaceContent.Children.Add(Wrap200(_stateDot));
                 if (b.IsToggle) SetState(on, pulse: false, green: true);
+            }
+
+            if (st != null && b.States.Count > 1)
+            {
+                // little dots showing which state the cycle key is in
+                var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 12, 0, 0) };
+                for (int i = 0; i < b.States.Count; i++)
+                    dots.Children.Add(new Ellipse { Width = 9, Height = 9, Margin = new Thickness(3, 0, 3, 0), Fill = Theme.Brush(i == b.StateIndex ? Colors.White : Color.FromArgb(80, 255, 255, 255)) });
+                FaceContent.Children.Add(Wrap200(dots));
             }
 
             // small corner badge for folders / swipe-volume keys
@@ -261,11 +272,17 @@ namespace TouchDeck.UI
                 ActionType.ObsToggleRecord => obs.Recording,
                 ActionType.ObsScene => string.Equals(obs.CurrentScene, Config.Value, StringComparison.Ordinal),
                 ActionType.SceneRole => AppHost.Scenes.SceneForRole(Config.Value) is { } sc && sc == obs.CurrentScene,
+                ActionType.ObsToggleReplay => obs.ReplayActive,
+                ActionType.ObsToggleVirtualCam => obs.VirtualCamActive,
+                ActionType.ObsToggleStudioMode => obs.StudioMode,
+                ActionType.ObsToggleSource => obs.ToggleStates.TryGetValue(Config.Value + "|" + (Config.Args.Length > 0 ? Config.Args : obs.CurrentScene), out var vis) && vis,
+                ActionType.ObsToggleFilter => obs.ToggleStates.TryGetValue(Config.Value + "|" + Config.Args, out var fon) && fon,
                 ActionType.ObsToggleMute => obs.InputMuted.TryGetValue(Config.Value, out var m) && m,
                 _ => false,
             };
             if (active == _active) return;
-            SetState(active, pulse: Config.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord, green: Config.Action is ActionType.ObsScene or ActionType.SceneRole);
+            SetState(active, pulse: Config.Action is ActionType.ObsToggleStream or ActionType.ObsToggleRecord or ActionType.ObsToggleReplay,
+                green: Config.Action is ActionType.ObsScene or ActionType.SceneRole or ActionType.ObsToggleSource or ActionType.ObsToggleFilter or ActionType.ObsToggleVirtualCam or ActionType.ObsToggleStudioMode);
         }
 
         void SetState(bool active, bool pulse, bool green)

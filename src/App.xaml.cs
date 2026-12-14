@@ -43,6 +43,8 @@ namespace TouchDeck
 
             await AppHost.Media.InitAsync();
             AppHost.Games.Start();
+            _ = AppHost.Twitch.ResumeAsync();
+            AppHost.Remote.Apply();
             CreateTray();
             AppHost.RecreateDeck();
 
@@ -52,10 +54,11 @@ namespace TouchDeck
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
             if (warning != null) MessageBox.Show(warning, "TouchDeck");
+            _ = CheckForUpdate();
             bool autostarted = e.Args.Contains("--autostart");
-            if (firstRun)
+            if (firstRun || !cfg.SetupDone)
             {
-                AppHost.OpenEditor();
+                new UI.SetupWizard().Show();
                 if (AppHost.Deck?.IsPreview == true)
                     ShowBalloon("No second screen found yet", "The deck is showing in a preview window. It moves to the touchscreen automatically when you plug it in.");
             }
@@ -63,6 +66,13 @@ namespace TouchDeck
             {
                 ShowBalloon("TouchDeck is running", "Touchscreen not found, so the deck is in a preview window.");
             }
+        }
+
+        async System.Threading.Tasks.Task CheckForUpdate()
+        {
+            if (string.IsNullOrWhiteSpace(AppHost.Config.UpdateRepo)) return;
+            var r = await Services.UpdateChecker.CheckAsync(AppHost.Config.UpdateRepo);
+            if (r.Newer) ShowBalloon("TouchDeck update available", r.Message + " — open Settings → Updates.");
         }
 
         void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
@@ -113,6 +123,8 @@ namespace TouchDeck
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             AppHost.SaveNow();
             AppHost.Obs.Stop();
+            AppHost.Twitch.StopAlerts();
+            AppHost.Remote.Stop();
             AppHost.Stats.Dispose();
             try { AppHost.Audio.Dispose(); } catch { }
             if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }

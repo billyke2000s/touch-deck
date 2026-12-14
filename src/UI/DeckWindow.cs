@@ -39,6 +39,10 @@ namespace TouchDeck.UI
         readonly TranslateTransform _drag = new();
         readonly StackPanel _dots = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
         readonly AmbientView _ambient;
+        readonly Border _alert;
+        readonly TextBlock _alertIcon, _alertTitle, _alertUser, _alertDetail;
+        readonly Queue<TwitchAlert> _alerts = new();
+        bool _alertShowing;
         readonly Border _toast;
         readonly TextBlock _toastText;
         readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -74,7 +78,7 @@ namespace TouchDeck.UI
             public Point Start, Last;
             public DateTime Down;
             public TileView? Tile;
-            public bool Moved, Consumed, Swiping, TileDrag, RestoreCursor;
+            public bool Moved, Consumed, Swiping, TileDrag, RestoreCursor, HoldFired, EditOpened;
         }
 
         public bool IsPreview => _preview;
@@ -111,6 +115,23 @@ namespace TouchDeck.UI
 
             _ambient = new AmbientView(Cfg) { Visibility = Visibility.Collapsed, Opacity = 0, IsHitTestVisible = false };
             _root.Children.Add(_ambient);
+
+            // Twitch alert banner (above everything, even the screensaver)
+            _alertIcon = new TextBlock { FontFamily = Theme.EmojiFont, FontSize = 54, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
+            _alertTitle = new TextBlock { FontFamily = Theme.UiFont, FontSize = 16, FontWeight = FontWeights.Bold, Foreground = Theme.Brush(Color.FromRgb(0xBF, 0x94, 0xFF)) };
+            _alertUser = new TextBlock { FontFamily = Theme.UiFont, FontSize = 34, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 460 };
+            _alertDetail = new TextBlock { FontFamily = Theme.UiFont, FontSize = 18, Foreground = Theme.Brush(Color.FromArgb(220, 255, 255, 255)), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 460 };
+            var alertText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _alertTitle, _alertUser, _alertDetail } };
+            _alert = new Border
+            {
+                Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _alertIcon, alertText } },
+                Background = new LinearGradientBrush(Color.FromArgb(245, 0x3A, 0x1D, 0x7A), Color.FromArgb(245, 0x14, 0x10, 0x2A), 0),
+                BorderBrush = Theme.Brush(Color.FromRgb(0x91, 0x46, 0xFF)), BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(20),
+                Padding = new Thickness(26, 16, 30, 16), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Opacity = 0, IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(0.8, 0.8),
+                Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 40, ShadowDepth = 0, Color = Color.FromRgb(0x91, 0x46, 0xFF), Opacity = 0.7 },
+            };
+            _root.Children.Add(new Viewbox { Child = new Grid { Width = 720, Height = 360, Children = { _alert } }, IsHitTestVisible = false });
 
             _toastText = new TextBlock { FontFamily = Theme.UiFont, FontSize = 16, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
             _toast = new Border
@@ -154,6 +175,7 @@ namespace TouchDeck.UI
             AppHost.Scenes.Changed += OnMicChanged;
             AppHost.Games.Started += OnGameStarted;
             AppHost.Games.Stopped += OnGameStopped;
+            AppHost.Twitch.Alert += OnTwitchAlert;
             AppHost.Obs.StateChanged += OnObsChanged;
             AppHost.Media.Changed += OnMediaChanged;
         }
@@ -176,6 +198,7 @@ namespace TouchDeck.UI
             AppHost.Scenes.Changed -= OnMicChanged;
             AppHost.Games.Started -= OnGameStarted;
             AppHost.Games.Stopped -= OnGameStopped;
+            AppHost.Twitch.Alert -= OnTwitchAlert;
             AppHost.Obs.StateChanged -= OnObsChanged;
             AppHost.Media.Changed -= OnMediaChanged;
             _source?.RemoveHook(WndProc);
@@ -391,7 +414,7 @@ namespace TouchDeck.UI
             var local = TranslatePoint(p, t.Tile);
             t.TileDrag = t.Tile.CapturesDrag(local);
             t.Tile.PressDown(local);
-            if (Cfg.LongPressToEdit && !t.TileDrag) _holdTimer.Start();
+            if ((Cfg.LongPressToEdit || !string.IsNullOrWhiteSpace(t.Tile.Config?.HoldScript)) && !t.TileDrag) _holdTimer.Start();
         }
 
         void OnMove(uint id, Point p)
@@ -467,20 +490,7 @@ namespace TouchDeck.UI
 
         void RunKey(TileView tile)
         {
-            var b = tile.Config!;
-            if (b.Action == ActionType.None && b.Tile != TileKind.NowPlaying && !b.IsToggle) return;
-            ClickSound.Play(Cfg);
-            if (b.IsToggle)
-            {
-                bool turningOff = b.ToggleOn;
-                if (turningOff && !string.IsNullOrWhiteSpace(b.OffScript)) _ = MacroRunner.RunAsync(b.OffScript, AppHost.Runner);
-                else _ = AppHost.Runner.RunAsync(b);
-                b.ToggleOn = !b.ToggleOn;
-                tile.Apply(b, Cfg);
-                AppHost.ScheduleSave();
-                return;
-            }
-            _ = AppHost.Runner.RunAsync(b);
+            if (tile.Config != null && AppHost.PressItem(tile.Config)) tile.Apply(tile.Config, Cfg);
         }
 
         void CheckLongPress()
@@ -488,8 +498,27 @@ namespace TouchDeck.UI
             if (_touches.Count == 0) { _holdTimer.Stop(); return; }
             foreach (var t in _touches.Values)
             {
-                if (t.Consumed || t.Moved || t.TileDrag || t.Tile == null) continue;
-                if ((DateTime.Now - t.Down).TotalMilliseconds < 650) continue;
+                if (t.Moved || t.TileDrag || t.Tile == null) continue;
+                double held = (DateTime.Now - t.Down).TotalMilliseconds;
+                var hold = t.Tile.Config?.HoldScript;
+                if (!string.IsNullOrWhiteSpace(hold))
+                {
+                    // keys with a hold action: hold ½ s = run it; keep holding 2.5 s = edit
+                    if (!t.HoldFired && held >= 500)
+                    {
+                        t.HoldFired = true;
+                        t.Consumed = true;
+                        t.Tile.LongPressFlash();
+                        ClickSound.Play(Cfg);
+                        _ = MacroRunner.RunAsync(hold, AppHost.Runner);
+                    }
+                    if (t.EditOpened || held < 2500 || !Cfg.LongPressToEdit) continue;
+                    t.EditOpened = true; // only open the editor once
+                }
+                else
+                {
+                    if (t.Consumed || held < 650 || !Cfg.LongPressToEdit) continue;
+                }
                 t.Consumed = true;
                 t.Tile.LongPressFlash();
                 if (t.RestoreCursor) RestoreCursorSoon();
@@ -792,6 +821,45 @@ namespace TouchDeck.UI
                 _ambient.SetActive(false);
                 SetNativeVisible(true);
             });
+        }
+
+        void OnTwitchAlert(TwitchAlert a) => Dispatcher.InvokeAsync(() =>
+        {
+            _alerts.Enqueue(a);
+            if (!_alertShowing) ShowNextAlert();
+        });
+
+        void ShowNextAlert()
+        {
+            if (_alerts.Count == 0) { _alertShowing = false; return; }
+            _alertShowing = true;
+            var a = _alerts.Dequeue();
+            (_alertIcon.Text, _alertTitle.Text) = a.Kind switch
+            {
+                "follow" => ("💜", "NEW FOLLOWER"),
+                "sub" => ("⭐", "NEW SUB"),
+                "gift" => ("🎁", "GIFTED SUBS"),
+                "cheer" => ("💎", "BITS"),
+                "raid" => ("🚀", "RAID"),
+                _ => ("🔔", "ALERT"),
+            };
+            _alertUser.Text = a.User;
+            _alertDetail.Text = a.Detail;
+            if (Cfg.TwitchAlertSound) { try { System.Media.SystemSounds.Asterisk.Play(); } catch { } }
+            var st = (ScaleTransform)_alert.RenderTransform;
+            var lvl = Cfg.Animations;
+            var pop = new BackEase { Amplitude = 0.5, EasingMode = EasingMode.EaseOut };
+            st.ScaleX = st.ScaleY = 0.8;
+            Theme.Animate(st, ScaleTransform.ScaleXProperty, 1, 450, lvl, pop);
+            Theme.Animate(st, ScaleTransform.ScaleYProperty, 1, 450, lvl, pop);
+            Theme.Animate(_alert, OpacityProperty, 1, 300, lvl);
+            var hold = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            hold.Tick += (_, _) =>
+            {
+                hold.Stop();
+                Theme.Animate(_alert, OpacityProperty, 0, 400, lvl, done: (_, _) => ShowNextAlert());
+            };
+            hold.Start();
         }
 
         public void Toast(string text)

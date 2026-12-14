@@ -20,6 +20,10 @@ namespace TouchDeck.Core
         public List<string> SteamGames { get; set; } = new();
         /// <summary>Non-Steam games: program names, comma separated (e.g. "FortniteClient-Win64-Shipping").</summary>
         public string Apps { get; set; } = "";
+        /// <summary>Twitch stream title while this set is active ("" = don't change).</summary>
+        public string TwitchTitle { get; set; } = "";
+        /// <summary>Twitch category while this set is active ("" = the game's name, or don't change for non-game sets).</summary>
+        public string TwitchCategory { get; set; } = "";
     }
 
     /// <summary>A game that started or stopped.</summary>

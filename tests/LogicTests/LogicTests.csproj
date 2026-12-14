@@ -5,6 +5,7 @@
     <Compile Include="../../src/Core/Config.cs" />
     <Compile Include="../../src/Core/WidgetSchemas.cs" />
     <Compile Include="../../src/Core/SceneSets.cs" />
+    <Compile Include="../../src/Core/KeyStates.cs" />
     <Compile Include="../../src/Services/NetServices.cs" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>

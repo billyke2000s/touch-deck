@@ -91,6 +91,38 @@ namespace TouchDeck.Services
                         AppHost.Scenes.ActivateSet(b.Value);
                         Message?.Invoke($"Scene set: {b.Value}");
                         break;
+                    case ActionType.ObsSaveReplay:
+                        if (!RequireObs()) break;
+                        if (!_obs.ReplayActive) { Message?.Invoke("Replay buffer isn't running — start it first"); break; }
+                        await _obs.SaveReplay();
+                        break;
+                    case ActionType.ObsToggleReplay: if (RequireObs()) await _obs.ToggleReplay(); break;
+                    case ActionType.ObsToggleVirtualCam: if (RequireObs()) await _obs.ToggleVirtualCam(); break;
+                    case ActionType.ObsToggleStudioMode: if (RequireObs()) await _obs.SetStudioMode(!_obs.StudioMode); break;
+                    case ActionType.ObsToggleSource: if (RequireObs()) await _obs.ToggleSource(b.Value, b.Args); break;
+                    case ActionType.ObsToggleFilter: if (RequireObs()) await _obs.ToggleFilter(b.Value, b.Args); break;
+
+                    case ActionType.TwitchClip:
+                        await AppHost.Twitch.CreateClipAsync();
+                        Message?.Invoke("🎬 Clip created");
+                        break;
+                    case ActionType.TwitchMarker:
+                        await AppHost.Twitch.MarkerAsync(string.IsNullOrWhiteSpace(b.Value) ? "TouchDeck marker" : b.Value);
+                        Message?.Invoke("📍 Marker added");
+                        break;
+                    case ActionType.TwitchAd:
+                        await AppHost.Twitch.RunAdAsync(int.TryParse(b.Value, out var secs) ? secs : 60);
+                        Message?.Invoke("Ad started");
+                        break;
+                    case ActionType.TwitchShoutout:
+                        await AppHost.Twitch.ShoutoutAsync(b.Value);
+                        Message?.Invoke($"Shoutout sent to {b.Value}");
+                        break;
+                    case ActionType.TwitchChannel:
+                        await AppHost.Twitch.UpdateChannelAsync(b.Value, b.Args);
+                        Message?.Invoke("Stream info updated");
+                        break;
+
                     case ActionType.MicMute:
                         if (!AppHost.Audio.HasMic) { Message?.Invoke("No microphone found"); break; }
                         AppHost.Audio.MicMuted = !AppHost.Audio.MicMuted;

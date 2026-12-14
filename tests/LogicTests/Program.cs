@@ -13,28 +13,28 @@ void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + 
 
 // ---- config, migration, layout ----
 var cfg = new AppConfig(); cfg.Normalize();
-Check(cfg.Pages.Count == 5 && cfg.Version == 4, "fresh config has 5 default pages, version 4");
+Check(cfg.Pages.Count == 6 && cfg.Version == 5, "fresh config has 6 default pages, version 5");
 var tmp = Path.GetTempFileName();
 File.WriteAllText(tmp, ConfigStore.Serialize(cfg));
 var back = ConfigStore.LoadFrom(tmp);
-Check(back.Pages.Count == 5 && back.Pages[2].Buttons.Any(b => b.Widget == WidgetType.Mixer), "JSON round trip keeps widgets");
+Check(back.Pages.Count == 6 && back.Pages[2].Buttons.Any(b => b.Widget == WidgetType.Mixer), "JSON round trip keeps widgets");
 Check(back.Pages[2].Buttons.First(b => b.Widget == WidgetType.Visualizer).Prop("style") == "mirror", "widget props survive round trip");
 
 var v1 = new AppConfig { Version = 1 };
 v1.Pages.Add(new PageConfig { Name = "Mine" });
 v1.Pages[0].Set(new ButtonConfig { Label = "X", Action = ActionType.Hotkey, Value = "F13" }, 0, 0);
-File.WriteAllText(tmp, ConfigStore.Serialize(v1).Replace("\"Version\": 4", "\"Version\": 1"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v1).Replace("\"Version\": 5", "\"Version\": 1"));
 var mig = ConfigStore.LoadFrom(tmp);
-Check(mig.Version == 4 && mig.Pages.Select(p => p.Name).SequenceEqual(new[] { "Mine", "Widgets", "Stream", "Scenes" }), "v0.1 config migrates, keeping user pages: " + string.Join(",", mig.Pages.Select(p => p.Name)));
+Check(mig.Version == 5 && mig.Pages.Select(p => p.Name).SequenceEqual(new[] { "Mine", "Widgets", "Stream", "Scenes", "Live" }), "v0.1 config migrates, keeping user pages: " + string.Join(",", mig.Pages.Select(p => p.Name)));
 mig.Normalize();
-Check(mig.Pages.Count == 4, "migration doesn't run twice");
+Check(mig.Pages.Count == 5, "migration doesn't run twice");
 
 // v0.2 → v0.3: default OBS-only "Mute mic" keys become Windows-wide mic mute; custom OBS mutes untouched
 var v2 = new AppConfig { Version = 2 };
 v2.Pages.Add(new PageConfig { Name = "P" });
 v2.Pages[0].Set(new ButtonConfig { Label = "Mute mic", Action = ActionType.ObsToggleMute, Value = "Mic/Aux" }, 0, 0);
 v2.Pages[0].Set(new ButtonConfig { Label = "Mute game", Action = ActionType.ObsToggleMute, Value = "Game Audio" }, 0, 1);
-File.WriteAllText(tmp, ConfigStore.Serialize(v2).Replace("\"Version\": 4", "\"Version\": 2"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v2).Replace("\"Version\": 5", "\"Version\": 2"));
 var m3 = ConfigStore.LoadFrom(tmp);
 Check(m3.Pages[0].Get(0, 0)!.Action == ActionType.MicMute && m3.Pages[0].Get(0, 1)!.Action == ActionType.ObsToggleMute, "v0.2 'Mute mic' key becomes system-wide mic mute; other OBS mutes kept");
 Check(cfg.Pages.SelectMany(p => p.Buttons).Where(b => b.Label == "Mute mic").All(b => b.Action == ActionType.MicMute), "default Mute mic keys use system-wide mute");
@@ -61,7 +61,7 @@ var v3 = new AppConfig { Version = 3 };
 v3.Pages.Add(new PageConfig { Name = "Stream" });
 v3.Pages[0].Set(new ButtonConfig { Label = "Gaming", Action = ActionType.ObsScene, Value = "Gaming" }, 0, 0);
 v3.Pages[0].Set(new ButtonConfig { Label = "My scene", Action = ActionType.ObsScene, Value = "Gaming" }, 0, 1);
-File.WriteAllText(tmp, ConfigStore.Serialize(v3).Replace("\"Version\": 4", "\"Version\": 3"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v3).Replace("\"Version\": 5", "\"Version\": 3"));
 var m4 = ConfigStore.LoadFrom(tmp);
 Check(m4.Pages[0].Get(0, 0)!.Action == ActionType.SceneRole && m4.Pages[0].Get(0, 0)!.Value == "Gameplay" && m4.Pages[0].Get(0, 1)!.Action == ActionType.ObsScene,
       "v0.3 default Gaming key becomes a Gameplay role key; custom scene keys untouched");
@@ -103,6 +103,19 @@ Check(SceneLogic.SceneFor(sc, "Apex", "Just Chatting") == "Just Chatting" && Sce
 var sugg = SceneLogic.SuggestScenes(new SceneSet { Name = "Apex" }, new[] { "Apex Gameplay", "Apex BRB", "Fortnite BRB", "Apex Starting Soon", "Just Chatting" }, false);
 Check(sugg["Gameplay"] == "Apex Gameplay" && sugg["BRB"] == "Apex BRB" && sugg["Starting Soon"] == "Apex Starting Soon" && !sugg.ContainsKey("Just Chatting"),
       "optional 'fill from names' only picks the set's own scenes");
+
+// ---- cycle key states text format ----
+var stText = "Quiet | glyph:E993 | #00B4FF\nvolume 20\n---\nLoud | glyph:E995\nvolume 85\nmedia mute";
+var states = KeyStates.Parse(stText);
+Check(states.Count == 2 && states[0].Label == "Quiet" && states[0].Color == "#00B4FF" && states[1].Icon == "glyph:E995" && states[1].Script == "volume 85\nmedia mute",
+      "cycle-key states parse");
+Check(KeyStates.Parse(KeyStates.ToText(states)).Select(x => x.Label + x.Icon + x.Color + x.Script).SequenceEqual(states.Select(x => x.Label + x.Icon + x.Color + x.Script)),
+      "cycle-key states round-trip");
+var liveP = cfg.Pages.First(p => p.Name == "Live");
+Check(liveP.Buttons.First(b => b.Action == ActionType.Cycle).States.Count == 3, "Live page has the example cycle key");
+var cl = liveP.Buttons.First(b => b.Action == ActionType.Cycle).Clone();
+cl.States[0].Label = "changed";
+Check(liveP.Buttons.First(b => b.Action == ActionType.Cycle).States[0].Label == "Quiet", "Clone deep-copies states");
 
 // ---- Steam library files ----
 var vdf = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n\t}\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t}\n}";

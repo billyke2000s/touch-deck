@@ -12,7 +12,9 @@
 - Minecraft ping against a fake server
 - Weather code mapping
 
-Last run: **35/35 passed** (Linux, .NET 8). New tests cover the scene-set rules, the v0.3 → v0.4 migration and Steam library file parsing.
+Last run: **41/41 passed** (Linux, .NET 8). New in v0.5: cycle-key states and the v0.5 migration.
+
+The **phone remote page** was tested in headless Chrome (phone-sized, touch) against a stand-in server: PIN rejection, grid layout with a 2×2 tile, polling without duplicates, pressing a key (correct page/row/col sent) and switching page. The real server side (C#) wasn't run.
 
 Everything below needs Windows and hasn't been run yet. Note what fails and include `%APPDATA%\TouchDeck\error.log`.
 
@@ -48,10 +50,17 @@ Everything below needs Windows and hasn't been run yet. Note what fails and incl
    - Close the game. Check that OBS goes back to Just Chatting.
    - Check that the role keys and the OBS scenes widget highlight the live scene.
    - If nothing happens when Steam runs a game, tell me. The registry value name is the one unverified part.
-8. **OBS:** connect it. On the Stream page, check the live preview and the LIVE / REC badges. Check that the BRB timer switches scenes.
-9. **Integrations:** add a Web panel (for example Twitch popout chat), Webcam, Weather, Twitch, Minecraft (your server) and Proxmox (with an API token) widget.
-10. **FPS:** start MSI Afterburner / RTSS and a game, and check that the FPS gauge and graph show values.
-11. Restart the PC. Check that TouchDeck starts by itself and doesn't steal focus.
+8. **New in v0.5:**
+   - Setup wizard on first start
+   - Twitch sign-in, "Test alert", clip / marker / ad / shoutout keys, title and category change when a game starts
+   - Replay buffer (start it, then press Save replay), source / filter / virtual cam / studio mode keys
+   - Mic meter (talk, check it moves) and Stream health while live
+   - A hold-action key and the Volume cycle key on the Live page
+   - Phone remote (Settings → Phone remote) and the icon browser (Icons… → All icons…)
+9. **OBS:** connect it. On the Stream page, check the live preview and the LIVE / REC badges. Check that the BRB timer switches scenes.
+10. **Integrations:** add a Web panel (for example Twitch popout chat), Webcam, Weather, Twitch, Minecraft (your server) and Proxmox (with an API token) widget.
+11. **FPS:** start MSI Afterburner / RTSS and a game, and check that the FPS gauge and graph show values.
+12. Restart the PC. Check that TouchDeck starts by itself and doesn't steal focus.
 
 ## With the touchscreen
 

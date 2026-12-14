@@ -22,6 +22,14 @@ namespace TouchDeck.Services
         public string CurrentScene { get; private set; } = "";
         public bool Streaming { get; private set; }
         public bool Recording { get; private set; }
+        public bool ReplayActive { get; private set; }
+        public bool VirtualCamActive { get; private set; }
+        public bool StudioMode { get; private set; }
+        /// <summary>Latest audio level per OBS input, 0..1 (peak across channels). Updated ~20×/s.</summary>
+        public IReadOnlyDictionary<string, float> InputLevels => _levels;
+        /// <summary>Last known on/off state of sources/filters toggled from the deck ("scene|source" or "source|filter").</summary>
+        public IReadOnlyDictionary<string, bool> ToggleStates => _toggles;
+        public event Action<string>? Notice;
         public IReadOnlyDictionary<string, bool> InputMuted => _muted;
         /// <summary>All scenes in OBS, in the order OBS shows them. Kept up to date while connected.</summary>
         public IReadOnlyList<string> SceneNames { get; private set; } = Array.Empty<string>();
@@ -31,6 +39,8 @@ namespace TouchDeck.Services
         public event Action? StateChanged;
 
         readonly ConcurrentDictionary<string, bool> _muted = new(StringComparer.Ordinal);
+        readonly ConcurrentDictionary<string, float> _levels = new(StringComparer.Ordinal);
+        readonly ConcurrentDictionary<string, bool> _toggles = new(StringComparer.Ordinal);
         readonly ConcurrentDictionary<string, TaskCompletionSource<JsonNode?>> _pending = new();
         readonly SemaphoreSlim _sendLock = new(1, 1);
         CancellationTokenSource? _cts;
@@ -91,7 +101,8 @@ namespace TouchDeck.Services
             // op 0 Hello
             var hello = await ReceiveJson(ws, ct) ?? throw new IOException("No hello");
             var auth = hello["d"]?["authentication"];
-            var identify = new JsonObject { ["rpcVersion"] = 1 };
+            // All normal events (bits 0-10) plus InputVolumeMeters (bit 16) for the mic meter widget
+            var identify = new JsonObject { ["rpcVersion"] = 1, ["eventSubscriptions"] = 0x7FF | (1 << 16) };
             if (auth != null)
             {
                 string challenge = auth["challenge"]!.GetValue<string>();
@@ -158,6 +169,28 @@ namespace TouchDeck.Services
                     Streaming = data?["outputActive"]?.GetValue<bool>() ?? Streaming; Raise(); break;
                 case "RecordStateChanged":
                     Recording = data?["outputActive"]?.GetValue<bool>() ?? Recording; Raise(); break;
+                case "ReplayBufferStateChanged":
+                    ReplayActive = data?["outputActive"]?.GetValue<bool>() ?? ReplayActive; Raise(); break;
+                case "ReplayBufferSaved":
+                    try { Notice?.Invoke("Replay saved"); } catch { }
+                    break;
+                case "VirtualcamStateChanged":
+                    VirtualCamActive = data?["outputActive"]?.GetValue<bool>() ?? VirtualCamActive; Raise(); break;
+                case "StudioModeStateChanged":
+                    StudioMode = data?["studioModeEnabled"]?.GetValue<bool>() ?? StudioMode; Raise(); break;
+                case "InputVolumeMeters":
+                    if (data?["inputs"] is JsonArray inputs)
+                        foreach (var inp in inputs)
+                        {
+                            var n = inp?["inputName"]?.GetValue<string>();
+                            if (n == null) continue;
+                            float peak = 0;
+                            if (inp?["inputLevelsMul"] is JsonArray chans)
+                                foreach (var ch in chans)
+                                    if (ch is JsonArray vals && vals.Count > 1) peak = Math.Max(peak, (float)vals[1]!.GetValue<double>());
+                            _levels[n] = peak;
+                        }
+                    break; // no Raise(): far too frequent, widgets poll InputLevels
                 case "SceneListChanged":
                 case "SceneCreated":
                 case "SceneRemoved":
@@ -182,6 +215,9 @@ namespace TouchDeck.Services
                 var rec = await Request("GetRecordStatus");
                 Recording = rec?["outputActive"]?.GetValue<bool>() ?? false;
                 await RefreshScenes();
+                ReplayActive = (await Request("GetReplayBufferStatus"))?["outputActive"]?.GetValue<bool>() ?? false;
+                VirtualCamActive = (await Request("GetVirtualCamStatus"))?["outputActive"]?.GetValue<bool>() ?? false;
+                StudioMode = (await Request("GetStudioModeEnabled"))?["studioModeEnabled"]?.GetValue<bool>() ?? false;
                 var tr = await Request("GetSceneTransitionList");
                 TransitionNames = tr?["transitions"]?.AsArray().Select(t => t?["transitionName"]?.GetValue<string>() ?? "").Where(t => t != "").ToList() ?? new List<string>();
                 Raise();
@@ -224,6 +260,41 @@ namespace TouchDeck.Services
         {
             try { SceneNames = await GetSceneNames(); Raise(); } catch { }
         }
+
+        public Task SaveReplay() => Request("SaveReplayBuffer");
+        public Task ToggleReplay() => Request("ToggleReplayBuffer");
+        public Task ToggleVirtualCam() => Request("ToggleVirtualCam");
+        public Task SetStudioMode(bool on) => Request("SetStudioModeEnabled", new JsonObject { ["studioModeEnabled"] = on });
+
+        /// <summary>Show/hide a source in a scene (empty scene = the current program scene). Returns the new state.</summary>
+        public async Task<bool?> ToggleSource(string source, string scene)
+        {
+            if (string.IsNullOrWhiteSpace(scene)) scene = CurrentScene;
+            var idr = await Request("GetSceneItemId", new JsonObject { ["sceneName"] = scene, ["sourceName"] = source });
+            if (idr?["sceneItemId"] is not JsonNode idNode) { Notice?.Invoke($"No source \"{source}\" in scene \"{scene}\""); return null; }
+            int id = idNode.GetValue<int>();
+            var cur = await Request("GetSceneItemEnabled", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = id });
+            bool now = !(cur?["sceneItemEnabled"]?.GetValue<bool>() ?? false);
+            await Request("SetSceneItemEnabled", new JsonObject { ["sceneName"] = scene, ["sceneItemId"] = id, ["sceneItemEnabled"] = now });
+            _toggles[source + "|" + scene] = now;
+            Raise();
+            return now;
+        }
+
+        /// <summary>Turn a filter on/off. Returns the new state.</summary>
+        public async Task<bool?> ToggleFilter(string source, string filter)
+        {
+            var cur = await Request("GetSourceFilter", new JsonObject { ["sourceName"] = source, ["filterName"] = filter });
+            if (cur == null) { Notice?.Invoke($"No filter \"{filter}\" on \"{source}\""); return null; }
+            bool now = !(cur["filterEnabled"]?.GetValue<bool>() ?? false);
+            await Request("SetSourceFilterEnabled", new JsonObject { ["sourceName"] = source, ["filterName"] = filter, ["filterEnabled"] = now });
+            _toggles[source + "|" + filter] = now;
+            Raise();
+            return now;
+        }
+
+        /// <summary>OBS performance + stream output numbers for the stream-health widget.</summary>
+        public async Task<(JsonNode? stats, JsonNode? stream)> GetHealth() => (await Request("GetStats"), await Request("GetStreamStatus"));
 
         public Task SetTransition(string name) => Request("SetCurrentSceneTransition", new JsonObject { ["transitionName"] = name });
 

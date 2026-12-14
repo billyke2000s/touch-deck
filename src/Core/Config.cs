@@ -31,6 +31,28 @@ namespace TouchDeck.Core
         MicMute,     // mute/unmute the microphone in Windows (every app: Discord, OBS, games…)
         SceneRole,   // OBS: show the active scene set's scene for a role (Value = role, e.g. "BRB")
         SceneSet,    // OBS: make a scene set active (Value = set name)
+        ObsSaveReplay,       // save the replay buffer ("clip that" locally)
+        ObsToggleReplay,     // start/stop the replay buffer
+        ObsToggleSource,     // show/hide a source (Value = source, Args = scene; empty = current scene)
+        ObsToggleFilter,     // turn a filter on/off (Value = source, Args = filter name)
+        ObsToggleVirtualCam,
+        ObsToggleStudioMode,
+        TwitchClip,          // create a Twitch clip
+        TwitchMarker,        // add a stream marker (Value = description)
+        TwitchAd,            // run an ad (Value = seconds)
+        TwitchShoutout,      // shout out a channel (Value = name)
+        TwitchChannel,       // set title (Value) and/or category (Args)
+        Cycle,               // multi-state key: each press moves to the next state and runs its steps
+    }
+
+    /// <summary>One state of a cycle key.</summary>
+    public sealed class KeyState
+    {
+        public string Label { get; set; } = "";
+        public string Icon { get; set; } = "";
+        public string Color { get; set; } = "";
+        /// <summary>Macro steps run when the key moves INTO this state.</summary>
+        public string Script { get; set; } = "";
     }
 
     /// <summary>What a cell on the deck is. Keys are 1 widget type; the rest can span several cells.</summary>
@@ -38,7 +60,7 @@ namespace TouchDeck.Core
     {
         Key, NowPlaying, Clock, Sensors, Graph, Mixer, Visualizer,
         ObsPreview, WebPanel, Webcam, Weather, Timer, Photos, Twitch, Minecraft, Proxmox,
-        Scenes,
+        Scenes, MicMeter, StreamHealth,
     }
 
     public enum MediaCommand { PlayPause, Next, Previous, Stop, VolumeUp, VolumeDown, Mute }
@@ -96,10 +118,18 @@ namespace TouchDeck.Core
         /// <summary>Swipe up/down on this key to change the PC volume.</summary>
         public bool SwipeVolume { get; set; }
 
+        /// <summary>Macro run when you HOLD the key (about half a second). Empty = holding opens the editor.</summary>
+        public string HoldScript { get; set; } = "";
+
+        /// <summary>Cycle keys: the states and which one is showing.</summary>
+        public List<KeyState> States { get; set; } = new();
+        public int StateIndex { get; set; }
+
         public ButtonConfig Clone()
         {
             var c = (ButtonConfig)MemberwiseClone();
             c.Props = new Dictionary<string, string>(Props ?? new());
+            c.States = (States ?? new()).Select(s => new KeyState { Label = s.Label, Icon = s.Icon, Color = s.Color, Script = s.Script }).ToList();
             return c;
         }
 
@@ -155,7 +185,7 @@ namespace TouchDeck.Core
 
     public sealed class AppConfig
     {
-        public int Version { get; set; } = 4;
+        public int Version { get; set; } = 5;
         public int Rows { get; set; } = 3;
         public int Cols { get; set; } = 6;
         /// <summary>Windows device name of the touchscreen, e.g. \\.\DISPLAY2. Empty = auto-detect.</summary>
@@ -216,6 +246,31 @@ namespace TouchDeck.Core
         /// <summary>Jump to a deck page whose "show when playing" list has the game.</summary>
         public bool GamePagesFromSteam { get; set; } = true;
 
+        // ---- Twitch (sign in with your own free "Public" app Client ID) ----
+        public string TwitchClientId { get; set; } = "";
+        public string TwitchAccessProtected { get; set; } = "";
+        public string TwitchRefreshProtected { get; set; } = "";
+        public string TwitchUserId { get; set; } = "";
+        public string TwitchLogin { get; set; } = "";
+        public bool TwitchAlerts { get; set; } = true;
+        /// <summary>Which alerts to show: follow, sub, cheer, raid (comma separated).</summary>
+        public string TwitchAlertKinds { get; set; } = "follow,sub,cheer,raid";
+        public bool TwitchAlertSound { get; set; } = true;
+        /// <summary>When a game's scene set activates, update the stream title/category too.</summary>
+        public bool TwitchAutoChannel { get; set; } = true;
+        /// <summary>If a set has no category, use the game's name as the Twitch category.</summary>
+        public bool TwitchCategoryFromGame { get; set; } = true;
+
+        // ---- phone remote ----
+        public bool RemoteEnabled { get; set; } = false;
+        public int RemotePort { get; set; } = 8787;
+        public string RemotePin { get; set; } = "";
+
+        // ---- updates ----
+        /// <summary>GitHub "owner/repo" to check for new releases ("" = don't check).</summary>
+        public string UpdateRepo { get; set; } = "";
+        public bool SetupDone { get; set; } = false;
+
         [JsonIgnore]
         public string ObsPassword
         {
@@ -260,6 +315,8 @@ namespace TouchDeck.Core
             SceneRoles ??= new();
             foreach (var r in SceneLogic.DefaultRoles) if (!SceneRoles.Contains(r, StringComparer.OrdinalIgnoreCase)) SceneRoles.Add(r);
             if (SceneSets.Count == 0) SceneSets.Add(new SceneSet { Name = "Default" });
+            RemotePort = RemotePort is > 1024 and < 65536 ? RemotePort : 8787;
+            if (string.IsNullOrEmpty(RemotePin)) RemotePin = Random.Shared.Next(100000, 1000000).ToString();
             foreach (var set in SceneSets)
             {
                 set.Scenes = new Dictionary<string, string>(set.Scenes ?? new(), StringComparer.OrdinalIgnoreCase);
@@ -296,6 +353,12 @@ namespace TouchDeck.Core
                 if (!Pages.Any(x => x.Name == "Scenes")) Pages.Add(Defaults.CreatePages().First(x => x.Name == "Scenes"));
                 Version = 4;
             }
+            if (Version < 5)
+            {
+                // v0.4 → v0.5: add the "Live" page (stream health, mic meter, clip / marker / replay keys)
+                if (!Pages.Any(x => x.Name == "Live")) Pages.Add(Defaults.CreatePages().First(x => x.Name == "Live"));
+                Version = 5;
+            }
             foreach (var p in Pages)
             {
                 p.Buttons ??= new();
@@ -303,6 +366,8 @@ namespace TouchDeck.Core
                 foreach (var b in p.Buttons)
                 {
                     b.Props ??= new();
+                    b.States ??= new();
+                    if (b.States.Count > 0) b.StateIndex = Math.Clamp(b.StateIndex, 0, b.States.Count - 1);
                     b.RowSpan = Math.Clamp(b.RowSpan, 1, 8);
                     b.ColSpan = Math.Clamp(b.ColSpan, 1, 10);
                 }
@@ -407,7 +472,40 @@ namespace TouchDeck.Core
                     W(WidgetType.Timer, 2, 3, 3, 1, ("mode", "brb"), ("minutes", "5")),
                 }
             };
-            return new List<PageConfig> { main, apps, widgets, stream, scenes };
+            var volumeCycle = new ButtonConfig
+            {
+                Row = 2, Col = 5, Label = "Volume", Icon = "glyph:E767", Color = cyan, Action = ActionType.Cycle,
+                States =
+                {
+                    new KeyState { Label = "Quiet", Icon = "glyph:E993", Color = "#00B4FF", Script = "volume 20" },
+                    new KeyState { Label = "Normal", Icon = "glyph:E994", Color = "#2ED47A", Script = "volume 50" },
+                    new KeyState { Label = "Loud", Icon = "glyph:E995", Color = "#FF3B4E", Script = "volume 85" },
+                },
+                StateIndex = 1,
+            };
+            var live = new PageConfig
+            {
+                Name = "Live",
+                Buttons =
+                {
+                    W(WidgetType.StreamHealth, 0, 0, 2, 1),
+                    W(WidgetType.MicMeter, 0, 2, 1, 2),
+                    B(0,3,"Clip that","glyph:E714",purple,ActionType.TwitchClip),
+                    B(0,4,"Marker","glyph:E734",purple,ActionType.TwitchMarker,"Highlight"),
+                    B(0,5,"Save replay","glyph:E72C",green,ActionType.ObsSaveReplay),
+                    W(WidgetType.Twitch, 1, 0, 2, 1),
+                    B(1,3,"Run ad","glyph:E8A5",amber,ActionType.TwitchAd,"60"),
+                    B(1,4,"Replay buffer","glyph:E7C8",green,ActionType.ObsToggleReplay),
+                    B(1,5,"Mute mic","glyph:E720",amber,ActionType.MicMute),
+                    B(2,0,"Gameplay","glyph:E7FC",pink,ActionType.SceneRole,"Gameplay"),
+                    B(2,1,"BRB","glyph:E823",pink,ActionType.SceneRole,"BRB"),
+                    B(2,2,"Studio mode","glyph:E7F4",slate,ActionType.ObsToggleStudioMode),
+                    B(2,3,"Go live","glyph:E714",red,ActionType.ObsToggleStream),
+                    B(2,4,"Virtual cam","glyph:E722",slate,ActionType.ObsToggleVirtualCam),
+                    volumeCycle,
+                }
+            };
+            return new List<PageConfig> { main, apps, widgets, stream, scenes, live };
         }
     }
 

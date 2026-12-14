@@ -20,6 +20,8 @@ namespace TouchDeck
         public static FpsService Fps { get; } = new();
         public static GameWatcher Games { get; } = new();
         public static SceneDirector Scenes { get; private set; } = null!;
+        public static TwitchClient Twitch { get; } = new();
+        public static RemoteServer Remote { get; } = new();
         public static ActionRunner Runner { get; private set; } = null!;
         public static DeckWindow? Deck { get; private set; }
         public static EditorWindow? Editor { get; private set; }
@@ -34,6 +36,7 @@ namespace TouchDeck
             Runner = new ActionRunner(Obs, Media);
             Scenes = new SceneDirector(Obs, Games);
             Scenes.Message += m => Deck?.Toast(m);
+            Obs.Notice += m => Deck?.Toast(m);
             _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
             _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); SaveNow(); };
             // typing in the editor changes the config on every key press; rebuild the deck once typing pauses
@@ -93,6 +96,34 @@ namespace TouchDeck
             Editor.Activate();
             if (page.HasValue && row.HasValue && col.HasValue) Editor.SelectButton(page.Value, row.Value, col.Value);
             if (settings) Editor.ShowSettingsTab();
+        }
+
+        /// <summary>
+        /// Press a key: handles toggle and cycle keys, then runs the action. Returns true if the key's look
+        /// changed (toggle/cycle state), so callers can redraw it. Used by the deck and the phone remote.
+        /// </summary>
+        public static bool PressItem(ButtonConfig b)
+        {
+            if (b.Action == ActionType.None && b.Tile != TileKind.NowPlaying && !b.IsToggle) return false;
+            ClickSound.Play(Config);
+            if (b.Action == ActionType.Cycle)
+            {
+                if (b.States.Count == 0) return false;
+                b.StateIndex = (b.StateIndex + 1) % b.States.Count;
+                _ = MacroRunner.RunAsync(b.States[b.StateIndex].Script, Runner);
+                ScheduleSave();
+                return true;
+            }
+            if (b.IsToggle)
+            {
+                if (b.ToggleOn && !string.IsNullOrWhiteSpace(b.OffScript)) _ = MacroRunner.RunAsync(b.OffScript, Runner);
+                else _ = Runner.RunAsync(b);
+                b.ToggleOn = !b.ToggleOn;
+                ScheduleSave();
+                return true;
+            }
+            _ = Runner.RunAsync(b);
+            return false;
         }
 
         /// <summary>Names of OBS inputs used by mute buttons, so their state can be shown.</summary>

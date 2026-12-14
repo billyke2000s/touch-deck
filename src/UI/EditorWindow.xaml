@@ -117,7 +117,7 @@
                     </DockPanel>
                     <TextBlock x:Name="MacroHelp" Foreground="{StaticResource FgMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" FontFamily="Consolas, Segoe UI"/>
                     <StackPanel x:Name="ArgsPanel">
-                      <TextBlock Text="Arguments (optional)" Style="{StaticResource Caption}"/>
+                      <TextBlock x:Name="ArgsCaption" Text="Arguments (optional)" Style="{StaticResource Caption}"/>
                       <TextBox x:Name="ArgsBox" TextChanged="Field_Changed"/>
                     </StackPanel>
                   </StackPanel>
@@ -136,12 +136,27 @@
                     <TextBlock x:Name="ObsHint" Foreground="{StaticResource FgMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
                   </StackPanel>
 
+                  <StackPanel x:Name="Obs2Panel" Visibility="Collapsed">
+                    <TextBlock x:Name="Obs2Caption" Text="Scene" Style="{StaticResource Caption}"/>
+                    <TextBox x:Name="Obs2Box" TextChanged="Field_Changed"/>
+                  </StackPanel>
+
+                  <StackPanel x:Name="CyclePanel" Visibility="Collapsed">
+                    <TextBlock Text="States — one block per state, separated by a line with ---" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                    <TextBox x:Name="CycleBox" AcceptsReturn="True" MinHeight="140" TextWrapping="Wrap" FontFamily="Consolas" TextChanged="Field_Changed"/>
+                    <TextBlock Foreground="{StaticResource FgMuted}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0" FontFamily="Consolas, Segoe UI"
+                               Text="First line of a block:  Label | icon | colour   (icon and colour optional)&#x0a;Next lines: macro steps run when the key moves INTO that state.&#x0a;Example:&#x0a;Low | glyph:E993 | #00B4FF&#x0a;volume 20&#x0a;---&#x0a;Loud | glyph:E995 | #FF3B4E&#x0a;volume 80"/>
+                  </StackPanel>
+
                   <StackPanel x:Name="PagePanel" Visibility="Collapsed">
                     <TextBlock x:Name="PageCaption" Text="Go to page" Style="{StaticResource Caption}"/>
                     <ComboBox x:Name="TargetPageCombo" SelectionChanged="Field_Changed"/>
                   </StackPanel>
 
                   <CheckBox x:Name="SwipeVolumeCheck" Content="Swipe up / down on this key to change PC volume" Click="Field_Changed" Margin="0,14,0,0"/>
+
+                  <TextBlock Text="When HELD (½ second) — macro steps, empty = holding opens the editor" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                  <TextBox x:Name="HoldBox" AcceptsReturn="True" MinHeight="44" TextWrapping="Wrap" FontFamily="Consolas" TextChanged="Field_Changed"/>
 
                   <CheckBox x:Name="ToggleCheck" Content="Toggle key (two looks: off / on)" Click="Field_Changed"/>
                   <StackPanel x:Name="TogglePanel" Visibility="Collapsed" Margin="16,0,0,0">
@@ -242,6 +257,14 @@
 
                 <TextBlock Text="Transition while this set is active" Style="{StaticResource Caption}"/>
                 <ComboBox x:Name="TransitionCombo" IsEditable="True" TextBoxBase.TextChanged="Transition_Changed" SelectionChanged="Transition_Changed"/>
+
+                <TextBlock Text="Twitch while this set is active (optional)" Style="{StaticResource Caption}"/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
+                  <TextBox x:Name="SetTwitchTitleBox" TextChanged="SetTwitch_Changed" ToolTip="Stream title (empty = don't change)"/>
+                  <TextBox x:Name="SetTwitchCategoryBox" Grid.Column="2" TextChanged="SetTwitch_Changed" ToolTip="Category (empty = the game's name)"/>
+                </Grid>
+                <TextBlock Text="Title on the left, category on the right. Empty category = use the game's name." Foreground="{StaticResource FgMuted}" FontSize="12" Margin="0,4,0,0"/>
 
                 <TextBlock Text="Games that use this set" Style="{StaticResource SectionTitle}"/>
                 <TextBlock Text="Steam games" Style="{StaticResource Caption}"/>
@@ -364,6 +387,39 @@
                 <Button Content="Connect" Style="{StaticResource AccentButton}" Click="ObsConnect_Click"/>
                 <TextBlock x:Name="ObsStatusText" Foreground="{StaticResource FgMuted}" VerticalAlignment="Center" Margin="12,0,0,0"/>
               </StackPanel>
+
+              <TextBlock Text="Twitch" Style="{StaticResource SectionTitle}"/>
+              <TextBlock Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"
+                         Text="One-time setup: go to dev.twitch.tv/console → Register Your Application → any name, OAuth Redirect URL http://localhost, Category: Application Integration, Client Type: Public. Copy its Client ID here, then Sign in."/>
+              <TextBlock Text="Client ID" Style="{StaticResource Caption}"/>
+              <TextBox x:Name="TwitchClientIdBox" TextChanged="TwitchSetting_Changed"/>
+              <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button x:Name="TwitchSignInButton" Content="Sign in with Twitch" Style="{StaticResource AccentButton}" Click="TwitchSignIn_Click"/>
+                <Button Content="Sign out" Margin="8,0,0,0" Click="TwitchSignOut_Click"/>
+                <Button Content="Test alert" Margin="8,0,0,0" Click="TwitchTestAlert_Click"/>
+              </StackPanel>
+              <TextBlock x:Name="TwitchStatusText" Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+              <CheckBox x:Name="TwitchAlertsCheck" Content="Show alerts on the deck" Click="TwitchSetting_Changed"/>
+              <WrapPanel x:Name="AlertKindsPanel" Margin="20,0,0,0"/>
+              <CheckBox x:Name="TwitchAlertSoundCheck" Content="Play a sound with alerts" Click="TwitchSetting_Changed"/>
+              <CheckBox x:Name="TwitchAutoChannelCheck" Content="Change stream title / category with the scene set (game launch)" Click="TwitchSetting_Changed"/>
+              <CheckBox x:Name="TwitchCategoryFromGameCheck" Content="If a set has no category, use the game's name" Click="TwitchSetting_Changed"/>
+
+              <TextBlock Text="Phone remote" Style="{StaticResource SectionTitle}"/>
+              <CheckBox x:Name="RemoteCheck" Content="Use my phone as a second deck (same Wi-Fi)" Click="RemoteSetting_Changed"/>
+              <TextBlock x:Name="RemoteInfoText" Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+              <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <Button Content="New PIN" Click="RemoteNewPin_Click"/>
+              </StackPanel>
+
+              <TextBlock Text="Updates" Style="{StaticResource SectionTitle}"/>
+              <TextBlock Text="GitHub repo to check for new versions (owner/repo, empty = off)" Style="{StaticResource Caption}"/>
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Check now" Margin="6,0,0,0" Click="CheckUpdates_Click"/>
+                <TextBox x:Name="UpdateRepoBox" TextChanged="UpdateRepo_Changed"/>
+              </DockPanel>
+              <TextBlock x:Name="UpdateStatusText" Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+              <Button Content="Run the setup wizard again" Click="RunWizard_Click" Margin="0,10,0,0" HorizontalAlignment="Left"/>
 
               <TextBlock Text="Backup" Style="{StaticResource SectionTitle}"/>
               <WrapPanel Margin="0,8,0,0">

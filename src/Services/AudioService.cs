@@ -103,6 +103,21 @@ namespace TouchDeck.Services
             }
         }
 
+        /// <summary>Current level of the default microphone, 0..1 (only moves while some app is using the mic).</summary>
+        public float MicPeak
+        {
+            get
+            {
+                try
+                {
+                    _mic ??= _enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+                    return _mic.AudioMeterInformation.MasterPeakValue;
+                }
+                catch { _mic = null; return 0; }
+            }
+        }
+        MMDevice? _mic;
+
         public bool HasMic
         {
             get

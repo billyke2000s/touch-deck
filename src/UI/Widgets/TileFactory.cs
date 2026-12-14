@@ -24,6 +24,8 @@ namespace TouchDeck.UI.Widgets
             WidgetType.Minecraft => new MinecraftWidget(row, col),
             WidgetType.Proxmox => new ProxmoxWidget(row, col),
             WidgetType.Scenes => new ScenesWidget(row, col),
+            WidgetType.MicMeter => new MicMeterWidget(row, col),
+            WidgetType.StreamHealth => new StreamHealthWidget(row, col),
             _ => new KeyView(row, col),
         };
     }

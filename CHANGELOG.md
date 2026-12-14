@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0
+- **Twitch:**
+  - Sign in with a code at twitch.tv/activate (device code flow, your own free Public app Client ID). Tokens are stored encrypted.
+  - Keys: **clip that**, **stream marker**, **run ad**, **shoutout**, **set title / category**.
+  - **Alerts on the deck** (follows, subs, gifts, bits, raids) via EventSub WebSocket, with sound. They show even over the screensaver.
+  - **Auto title / category** when a game's scene set activates. The game name is used as the category if the set has none.
+- **OBS:** keys for save replay, start/stop replay buffer, show/hide a source, filter on/off, virtual cam, studio mode. Key borders show their live state.
+- **New widgets:**
+  - **Mic meter** shows the Windows mic or an OBS source, in dB with peak hold. Tap it to mute everywhere.
+  - **Stream health** shows live time, bitrate, dropped frames, congestion, OBS FPS and CPU, and turns red when frames drop.
+- **Keys:**
+  - **Hold actions:** hold ½ s to run a second macro. Holding 2.5 s still opens the editor.
+  - **Cycle keys:** several states, and each press moves to the next state and runs its steps.
+  - **Conditional macro lines:** `if live:`, `if not game:`, `if set Christmas:`, `if muted:`, `if scene BRB:`.
+  - New macro commands: `powershell <command>` and `cmd <command>` (both run hidden).
+- **Phone remote:** your deck in your phone's browser on the same Wi-Fi, protected by a 6-digit PIN with lockout after 5 wrong tries. Keys are rendered by the real deck code, so they look identical.
+- **Setup wizard** on first run, covering screen, OBS, Twitch, phone and startup.
+- **Icon browser** with every icon in the Windows icon font.
+- **Update checker** for a GitHub repo you set.
+- New **Live** page with example tiles and keys. Your pages are kept.
+
 ## 0.4.0
 - **Scene sets** (you assign everything yourself in the new **Scenes** tab):
   - Each set says which OBS scene plays each role (Gameplay, Starting Soon, BRB, Ending, Just Chatting, plus any custom roles you add) for one game or overlay pack.

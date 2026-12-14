@@ -93,6 +93,8 @@ namespace TouchDeck.UI
             SteamGamesList.ItemsSource = null;
             SteamGamesList.ItemsSource = set.SteamGames;
             SetAppsBox.Text = set.Apps;
+            SetTwitchTitleBox.Text = set.TwitchTitle;
+            SetTwitchCategoryBox.Text = set.TwitchCategory;
             _loading = false;
             BuildRoleGrid();
         }
@@ -308,6 +310,14 @@ namespace TouchDeck.UI
         {
             if (_loading || CurrentSet == null) return;
             CurrentSet.Apps = SetAppsBox.Text;
+            AppHost.ScheduleSave();
+        }
+
+        void SetTwitch_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loading || CurrentSet == null) return;
+            CurrentSet.TwitchTitle = SetTwitchTitleBox.Text.Trim();
+            CurrentSet.TwitchCategory = SetTwitchCategoryBox.Text.Trim();
             AppHost.ScheduleSave();
         }
 

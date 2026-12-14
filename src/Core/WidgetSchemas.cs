@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace TouchDeck.Core
@@ -140,6 +141,19 @@ namespace TouchDeck.Core
                     new("hide", "Hide these scenes (comma separated, 'all' mode)", PropKind.Text, ""),
                     new("helpers", "Hide helper scenes (names starting with [ or containing 'nested')", PropKind.Bool, "true"),
                 }),
+
+            [WidgetType.MicMeter] = new(WidgetType.MicMeter, "Mic meter", "E720", 1, 2,
+                "See that your mic is picking you up. Tap it to mute / unmute the mic everywhere.",
+                new PropDef[]
+                {
+                    new("source", "OBS audio source (empty = your Windows default mic)", PropKind.Text, "",
+                        Help: "Using an OBS source (e.g. Mic/Aux) shows exactly what goes to your stream, after filters."),
+                    new("label", "Label", PropKind.Text, "MIC"),
+                }),
+
+            [WidgetType.StreamHealth] = new(WidgetType.StreamHealth, "Stream health", "E9D9", 2, 1,
+                "Live time, bitrate, dropped frames, OBS FPS and CPU. Turns red when frames drop.",
+                Array.Empty<PropDef>()),
 
             [WidgetType.Proxmox] = new(WidgetType.Proxmox, "Proxmox", "E968", 2, 2, "Node CPU, RAM, uptime and VMs.",
                 new PropDef[]

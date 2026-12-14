@@ -78,6 +78,18 @@ namespace TouchDeck.UI
                 new Opt(ActionType.ObsToggleStream, "OBS: start / stop stream"),
                 new Opt(ActionType.ObsToggleRecord, "OBS: start / stop recording"),
                 new Opt(ActionType.ObsToggleMute, "OBS only: mute / unmute a source"),
+                new Opt(ActionType.ObsSaveReplay, "OBS: save replay (instant replay)"),
+                new Opt(ActionType.ObsToggleReplay, "OBS: start / stop replay buffer"),
+                new Opt(ActionType.ObsToggleSource, "OBS: show / hide a source"),
+                new Opt(ActionType.ObsToggleFilter, "OBS: turn a filter on / off"),
+                new Opt(ActionType.ObsToggleVirtualCam, "OBS: virtual camera on / off"),
+                new Opt(ActionType.ObsToggleStudioMode, "OBS: studio mode on / off"),
+                new Opt(ActionType.TwitchClip, "Twitch: clip that"),
+                new Opt(ActionType.TwitchMarker, "Twitch: add stream marker"),
+                new Opt(ActionType.TwitchAd, "Twitch: run an ad"),
+                new Opt(ActionType.TwitchShoutout, "Twitch: shoutout"),
+                new Opt(ActionType.TwitchChannel, "Twitch: set title / category"),
+                new Opt(ActionType.Cycle, "Cycle key (several states, next on each press)"),
                 new Opt(ActionType.OpenFolder, "Open a folder page"),
                 new Opt(ActionType.Back, "Back (leave folder)"),
                 new Opt(ActionType.PageNext, "Next page"),
@@ -153,6 +165,14 @@ namespace TouchDeck.UI
                 sw.MouseLeftButtonUp += (_, _) => ColorBox.Text = hex;
                 SwatchPanel.Children.Add(sw);
             }
+            var all = new Button { Content = "All icons…", Width = 100, Height = 48, Margin = new Thickness(2) };
+            all.Click += (_, _) =>
+            {
+                GlyphPopup.IsOpen = false;
+                var browser = new IconBrowser(this);
+                if (browser.ShowDialog() == true && browser.Picked != null) IconBox.Text = browser.Picked;
+            };
+            GlyphPanel.Children.Add(all);
             foreach (var (code, name) in Glyphs)
             {
                 var b = new Button
@@ -175,6 +195,7 @@ namespace TouchDeck.UI
             AppHost.Obs.StateChanged += OnObsState;
             Closed += (_, _) => AppHost.Obs.StateChanged -= OnObsState;
             InitScenesTab();
+            InitServicesSettings();
         }
 
         void OnObsState() => Dispatcher.InvokeAsync(UpdateObsStatus);
@@ -485,10 +506,13 @@ namespace TouchDeck.UI
                 TileCombo.SelectedValue = b.Tile;
                 ActionCombo.SelectedValue = b.Action;
                 HotkeyBox.Text = b.Action == ActionType.Hotkey ? b.Value : "";
-                ValueBox.Text = b.Action is ActionType.TypeText or ActionType.Launch or ActionType.OpenUrl or ActionType.Macro ? b.Value : "";
+                ValueBox.Text = UsesValueBox(b.Action) ? b.Value : "";
+                Obs2Box.Text = b.Action is ActionType.ObsToggleSource or ActionType.ObsToggleFilter ? b.Args : "";
+                CycleBox.Text = Core.KeyStates.ToText(b.States);
+                HoldBox.Text = b.HoldScript;
                 ArgsBox.Text = b.Args;
                 MediaCombo.SelectedValue = b.Media;
-                ObsNameCombo.Text = b.Action is ActionType.ObsScene or ActionType.ObsToggleMute or ActionType.SceneRole or ActionType.SceneSet ? b.Value : "";
+                ObsNameCombo.Text = UsesObsCombo(b.Action) ? b.Value : "";
                 TargetPageCombo.SelectedIndex = Math.Clamp(b.TargetPage, 0, Cfg.Pages.Count - 1);
                 SwipeVolumeCheck.IsChecked = b.SwipeVolume;
                 ToggleCheck.IsChecked = b.IsToggle;
@@ -503,6 +527,12 @@ namespace TouchDeck.UI
             UpdateSelectionOutline();
         }
 
+        static bool UsesValueBox(ActionType a) => a is ActionType.TypeText or ActionType.Launch or ActionType.OpenUrl or ActionType.Macro
+            or ActionType.TwitchMarker or ActionType.TwitchAd or ActionType.TwitchShoutout or ActionType.TwitchChannel;
+
+        static bool UsesObsCombo(ActionType a) => a is ActionType.ObsScene or ActionType.ObsToggleMute or ActionType.SceneRole or ActionType.SceneSet
+            or ActionType.ObsToggleSource or ActionType.ObsToggleFilter;
+
         WidgetType SelectedWidget => WidgetCombo.SelectedValue is WidgetType w ? w : WidgetType.Key;
         ActionType SelectedAction => ActionCombo.SelectedValue is ActionType a ? a : ActionType.None;
 
@@ -513,8 +543,12 @@ namespace TouchDeck.UI
             TestButton.Visibility = isKey ? Visibility.Visible : Visibility.Collapsed;
             var a = SelectedAction;
             HotkeyPanel.Visibility = a == ActionType.Hotkey ? Visibility.Visible : Visibility.Collapsed;
-            ValuePanel.Visibility = a is ActionType.TypeText or ActionType.Launch or ActionType.OpenUrl or ActionType.Macro ? Visibility.Visible : Visibility.Collapsed;
-            ArgsPanel.Visibility = a == ActionType.Launch ? Visibility.Visible : Visibility.Collapsed;
+            ValuePanel.Visibility = UsesValueBox(a) ? Visibility.Visible : Visibility.Collapsed;
+            ArgsPanel.Visibility = a is ActionType.Launch or ActionType.TwitchChannel ? Visibility.Visible : Visibility.Collapsed;
+            ArgsCaption.Text = a == ActionType.TwitchChannel ? "Category (empty = don't change), e.g. Apex Legends, Just Chatting" : "Arguments (optional)";
+            Obs2Panel.Visibility = a is ActionType.ObsToggleSource or ActionType.ObsToggleFilter ? Visibility.Visible : Visibility.Collapsed;
+            Obs2Caption.Text = a == ActionType.ObsToggleSource ? "Scene it's in (empty = whatever scene is live)" : "Filter name";
+            CyclePanel.Visibility = a == ActionType.Cycle ? Visibility.Visible : Visibility.Collapsed;
             BrowseButton.Visibility = a == ActionType.Launch ? Visibility.Visible : Visibility.Collapsed;
             MacroHelp.Visibility = a == ActionType.Macro ? Visibility.Visible : Visibility.Collapsed;
             bool multi = a is ActionType.Macro or ActionType.TypeText;
@@ -528,13 +562,19 @@ namespace TouchDeck.UI
                 ActionType.Launch => "Program, file or shortcut",
                 ActionType.OpenUrl => "Web address",
                 ActionType.Macro => "Macro steps",
+                ActionType.TwitchMarker => "Marker description (optional)",
+                ActionType.TwitchAd => "Ad length in seconds (30–180)",
+                ActionType.TwitchShoutout => "Channel to shout out",
+                ActionType.TwitchChannel => "Stream title (empty = don't change)",
                 _ => "Value",
             };
             MediaPanel.Visibility = a == ActionType.Media ? Visibility.Visible : Visibility.Collapsed;
-            ObsPanel.Visibility = a is ActionType.ObsScene or ActionType.ObsToggleMute or ActionType.SceneRole or ActionType.SceneSet ? Visibility.Visible : Visibility.Collapsed;
+            ObsPanel.Visibility = UsesObsCombo(a) ? Visibility.Visible : Visibility.Collapsed;
             ObsCaption.Text = a switch
             {
                 ActionType.ObsScene => "Scene name",
+                ActionType.ObsToggleSource => "Source name",
+                ActionType.ObsToggleFilter => "Source the filter is on",
                 ActionType.SceneRole => "Role (uses whichever scene set is active)",
                 ActionType.SceneSet => "Scene set",
                 _ => "Audio source name (e.g. Mic/Aux, Desktop Audio)",
@@ -588,11 +628,22 @@ namespace TouchDeck.UI
                 {
                     ActionType.Hotkey => HotkeyBox.Text.Trim(),
                     ActionType.TypeText or ActionType.Macro => ValueBox.Text,
-                    ActionType.Launch or ActionType.OpenUrl => ValueBox.Text.Trim(),
-                    ActionType.ObsScene or ActionType.ObsToggleMute or ActionType.SceneRole or ActionType.SceneSet => ObsNameCombo.Text.Trim(),
+                    _ when UsesValueBox(a) => ValueBox.Text.Trim(),
+                    _ when UsesObsCombo(a) => ObsNameCombo.Text.Trim(),
                     _ => "",
                 };
-                b.Args = a == ActionType.Launch ? ArgsBox.Text : "";
+                b.Args = a switch
+                {
+                    ActionType.Launch or ActionType.TwitchChannel => ArgsBox.Text.Trim(),
+                    ActionType.ObsToggleSource or ActionType.ObsToggleFilter => Obs2Box.Text.Trim(),
+                    _ => "",
+                };
+                if (a == ActionType.Cycle)
+                {
+                    b.States = Core.KeyStates.Parse(CycleBox.Text);
+                    b.StateIndex = Math.Clamp(b.StateIndex, 0, Math.Max(0, b.States.Count - 1));
+                }
+                b.HoldScript = HoldBox.Text;
                 b.Media = MediaCombo.SelectedValue is MediaCommand m ? m : MediaCommand.PlayPause;
                 b.TargetPage = Math.Max(0, TargetPageCombo.SelectedIndex);
                 b.SwipeVolume = SwipeVolumeCheck.IsChecked == true;
@@ -789,6 +840,7 @@ namespace TouchDeck.UI
             if (SelectedAction is ActionType.SceneRole or ActionType.SceneSet) { UpdatePanels(); ObsNameCombo.IsDropDownOpen = true; return; }
             if (!AppHost.Obs.Connected) { ObsHint.Text = "OBS isn't connected. Check the Settings tab."; return; }
             var names = SelectedAction == ActionType.ObsScene ? await AppHost.Obs.GetSceneNames() : await AppHost.Obs.GetInputNames();
+            if (SelectedAction == ActionType.ObsToggleSource) names = names.Concat(await AppHost.Obs.GetSceneNames()).Distinct().ToList();
             var text = ObsNameCombo.Text;
             ObsNameCombo.ItemsSource = names;
             ObsNameCombo.Text = text;
@@ -799,11 +851,18 @@ namespace TouchDeck.UI
         {
             var b = Selected;
             if (b == null) return;
-            if (b.Action is ActionType.Hotkey or ActionType.TypeText or ActionType.Macro)
+            if (b.Action is ActionType.Hotkey or ActionType.TypeText or ActionType.Macro or ActionType.Cycle)
             {
                 SelectedTitle.Text = "Running in 3 s — click the window you want it to go to…";
                 await System.Threading.Tasks.Task.Delay(3000);
                 SelectCell(_sel);
+            }
+            if (b.Action == ActionType.Cycle && b.States.Count > 0)
+            {
+                b.StateIndex = (b.StateIndex + 1) % b.States.Count;
+                await MacroRunner.RunAsync(b.States[b.StateIndex].Script, AppHost.Runner);
+                AppHost.ConfigChanged();
+                return;
             }
             await AppHost.Runner.RunAsync(b);
         }

@@ -60,7 +60,23 @@ namespace TouchDeck.Services
         {
             if (SceneLogic.SetForGame(Cfg, game) == null && Cfg.CreateScenesForNewGames && game.IsSteam && _obs.Connected)
                 await CreateSetForGame(game);
-            Apply(SceneLogic.OnGameStarted(Cfg, game, _obs.CurrentScene, Live));
+            var d = SceneLogic.OnGameStarted(Cfg, game, _obs.CurrentScene, Live);
+            Apply(d);
+            if (d.ActivateSet != null) await UpdateTwitch(SceneLogic.FindSet(Cfg, d.ActivateSet), game);
+        }
+
+        /// <summary>When a set becomes active because of a game, update the Twitch title/category too (if enabled).</summary>
+        async Task UpdateTwitch(SceneSet? set, GameInfo? game)
+        {
+            if (set == null || !Cfg.TwitchAutoChannel || !AppHost.Twitch.SignedIn) return;
+            string category = set.TwitchCategory.Length > 0 ? set.TwitchCategory : (game != null && Cfg.TwitchCategoryFromGame ? game.Name : "");
+            if (set.TwitchTitle.Length == 0 && category.Length == 0) return;
+            try
+            {
+                await AppHost.Twitch.UpdateChannelAsync(set.TwitchTitle, category);
+                Message?.Invoke($"Twitch: {(category.Length > 0 ? category : "")}{(set.TwitchTitle.Length > 0 ? " · " + set.TwitchTitle : "")}");
+            }
+            catch (Exception ex) { Message?.Invoke(ex.Message); }
         }
 
         async Task OnStopped(GameInfo game)
@@ -69,7 +85,9 @@ namespace TouchDeck.Services
             // only react if this game's set is the one in use
             var set = SceneLogic.SetForGame(Cfg, game);
             if (set == null || !set.Name.Equals(Cfg.ActiveSceneSet, StringComparison.OrdinalIgnoreCase)) return;
-            Apply(SceneLogic.OnGameStopped(Cfg, game, _obs.CurrentScene, Live));
+            var d = SceneLogic.OnGameStopped(Cfg, game, _obs.CurrentScene, Live);
+            Apply(d);
+            if (d.ActivateSet != null) await UpdateTwitch(SceneLogic.FindSet(Cfg, d.ActivateSet), null);
         }
 
         void Apply(SceneDecision d)
