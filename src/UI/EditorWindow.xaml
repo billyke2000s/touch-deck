@@ -6,6 +6,10 @@
         Background="{StaticResource WindowBg}" FontFamily="{StaticResource UiFont}" FontSize="13"
         Icon="pack://application:,,,/Assets/app.ico">
   <DockPanel>
+    <!-- touch mapping warning -->
+    <Border x:Name="TouchWarnBorder" DockPanel.Dock="Top" Visibility="Collapsed" Background="#33FFB020" BorderBrush="#FFB020" BorderThickness="1" CornerRadius="6" Margin="20,10,20,0" Padding="10,6">
+      <TextBlock x:Name="TouchWarnText" TextWrapping="Wrap" Foreground="#FFD27A"/>
+    </Border>
     <!-- header -->
     <Grid DockPanel.Dock="Top" Margin="20,14,20,4">
       <StackPanel Orientation="Horizontal">

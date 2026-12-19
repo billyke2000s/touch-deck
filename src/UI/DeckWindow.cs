@@ -218,11 +218,59 @@ namespace TouchDeck.UI
                 var match = screens.FirstOrDefault(s => string.Equals(s.DeviceName, cfg.MonitorDevice, StringComparison.OrdinalIgnoreCase));
                 if (match != null) return match;
             }
+            // Lock on to the screen Windows has mapped the touchscreen (HID digitizer) to.
+            var touched = TouchMonitor.Find()
+                .Select(t => screens.FirstOrDefault(s => string.Equals(s.DeviceName, t.MonitorDevice, StringComparison.OrdinalIgnoreCase)))
+                .Where(s => s != null).Select(s => s!).ToList();
+            var touchDeck = touched.FirstOrDefault(s => !s.Primary);
+            if (touchDeck != null) return touchDeck;
+            // Touch mapped to the main screen: either the mapping is wrong, or Windows made the touchscreen the
+            // main display. If that main screen is deck-shaped (2:1) and no other screen is, it's the deck.
+            var pri = touched.FirstOrDefault(s => s.Primary);
+            if (pri != null && IsDeckShaped(pri) && !screens.Any(s => !s.Primary && IsDeckShaped(s))) return pri;
+            // No touchscreen yet, or Windows mapped it to the main screen (needs calibrating): guess from shape.
             var others = screens.Where(s => !s.Primary).ToList();
             if (others.Count == 0) return null;
             static double Ratio(Screen s) => (double)Math.Max(s.Bounds.Width, s.Bounds.Height) / Math.Max(1, Math.Min(s.Bounds.Width, s.Bounds.Height));
             return others.FirstOrDefault(s => Math.Abs(Ratio(s) - 2.0) < 0.06)
                    ?? others.OrderBy(s => (long)s.Bounds.Width * s.Bounds.Height).First();
+        }
+
+        static bool IsDeckShaped(Screen s) =>
+            Math.Abs((double)Math.Max(s.Bounds.Width, s.Bounds.Height) / Math.Max(1, Math.Min(s.Bounds.Width, s.Bounds.Height)) - 2.0) < 0.06;
+
+        /// <summary>Non-null when Windows has mapped the touchscreen to the main screen (touches would land there).</summary>
+        public static string? TouchMappingWarning()
+        {
+            var screens = Screen.AllScreens;
+            if (screens.Length < 2) return null;
+            var touch = TouchMonitor.Find();
+            if (touch.Count == 0) return null;
+            var mapped = touch.Select(t => screens.FirstOrDefault(s => string.Equals(s.DeviceName, t.MonitorDevice, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (mapped.Any(s => s != null && !s.Primary) || !mapped.Any(s => s != null && s.Primary)) return null;
+            var pri = screens.First(s => s.Primary);
+            if (IsDeckShaped(pri) && !screens.Any(s => !s.Primary && IsDeckShaped(s)))
+                return "Windows has made your touchscreen your MAIN display (so the taskbar and new windows go there). "
+                     + "Fix: Settings → System → Display → click your normal monitor → tick \"Make this my main display\". TouchDeck still uses the touchscreen for the deck.";
+            return "Windows has linked your touchscreen to your MAIN screen, so touches will land there instead of on the deck. "
+                 + "Fix it once: Start menu → \"Calibrate the screen for pen or touch input\" → Setup… → Touch input, then tap the small screen. "
+                 + "(Until then the deck screen is guessed from its shape.)";
+        }
+
+        /// <summary>How the deck screen was chosen, plus a warning if Windows mapped the touchscreen to the main screen.</summary>
+        public static string ScreenReason(AppConfig cfg)
+        {
+            var screens = Screen.AllScreens;
+            if (!string.IsNullOrEmpty(cfg.MonitorDevice) && screens.Any(s => string.Equals(s.DeviceName, cfg.MonitorDevice, StringComparison.OrdinalIgnoreCase)))
+                return "chosen by you";
+            var touch = TouchMonitor.Find();
+            if (touch.Count == 0) return "no touchscreen detected yet, guessed from screen shape";
+            var mapped = touch.Select(t => screens.FirstOrDefault(s => string.Equals(s.DeviceName, t.MonitorDevice, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (mapped.Any(s => s != null && !s.Primary)) return "locked on to your touchscreen";
+            if (mapped.Any(s => s != null && s.Primary && IsDeckShaped(s))) return "locked on to your touchscreen (it's set as your main display)";
+            if (mapped.Any(s => s != null && s.Primary) && screens.Length > 1)
+                return "⚠ touchscreen is linked to your main screen";
+            return "guessed from screen shape";
         }
 
         void BuildBackground()
@@ -265,6 +313,7 @@ namespace TouchDeck.UI
             var hwnd = new WindowInteropHelper(this).Handle;
             _source = HwndSource.FromHwnd(hwnd);
             _source.AddHook(WndProc);
+            TouchMonitor.RegisterNotifications(hwnd);
             Native.DisableTouchFeedback(hwnd);
             if (!_preview)
             {
@@ -333,6 +382,17 @@ namespace TouchDeck.UI
                     if (Native.GetPointerType(id, out var type) && type == Native.PT_MOUSE) break;
                     handled = true; return IntPtr.Zero;
                 }
+                case TouchMonitor.WM_POINTERDEVICECHANGE:
+                    // Touchscreen plugged in / removed / re-mapped: move the deck if the auto-chosen screen changed.
+                    if (string.IsNullOrEmpty(Cfg.MonitorDevice))
+                    {
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            var now = FindScreen(Cfg);
+                            if (now?.DeviceName != _screen?.DeviceName) AppHost.RecreateDeck();
+                        }), DispatcherPriority.Background);
+                    }
+                    break;
                 case Native.WM_POINTERCAPTURECHANGED:
                 {
                     uint id = Native.GetPointerId(wParam);

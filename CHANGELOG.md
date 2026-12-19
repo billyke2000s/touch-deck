@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+- **Deck locks on to the touchscreen.** On Auto-detect, TouchDeck asks Windows which monitor the HID touchscreen is mapped to and puts the deck there; it only falls back to guessing by screen shape if no touchscreen is found. Plugging the touchscreen's USB in later moves the deck automatically.
+- Settings and the setup wizard show how the deck screen was chosen, and warn (with the fix) if Windows has linked the touchscreen to the main screen.
+
 ## 0.5.3
 - **Mouse can no longer go onto the deck screen.** A low-level mouse hook acts as a wall around the deck monitor: a real mouse slides along its edge instead of crossing. Always on. Touch input is unaffected. If the cursor ever ends up on the deck (e.g. at startup), it's moved back to the nearest other screen.
 

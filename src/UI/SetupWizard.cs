@@ -78,7 +78,8 @@ namespace TouchDeck.UI
             var found = DeckWindow.FindScreen(Cfg);
             sp.Children.Add(P(found == null
                 ? "No second screen found yet. That's fine — the deck shows in a preview window until you plug the touchscreen in, then moves there automatically."
-                : $"Found a screen for the deck: {found.DeviceName.Replace(@"\\.\", "")} ({found.Bounds.Width}×{found.Bounds.Height})."));
+                : $"Found a screen for the deck: {found.DeviceName.Replace(@"\\.\", "")} ({found.Bounds.Width}×{found.Bounds.Height}) — {DeckWindow.ScreenReason(Cfg)}."));
+            if (DeckWindow.TouchMappingWarning() is string warn) sp.Children.Add(P("⚠ " + warn));
             var combo = new ComboBox { DisplayMemberPath = "Text", SelectedValuePath = "Value" };
             var opts = new[] { new Opt("", "Auto-detect") }.Concat(Screen.AllScreens.Select(s =>
                 new Opt(s.DeviceName, $"{s.DeviceName.Replace(@"\\.\", "")} — {s.Bounds.Width}×{s.Bounds.Height}{(s.Primary ? " (main)" : "")}"))).ToList();

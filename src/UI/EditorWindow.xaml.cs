@@ -897,7 +897,7 @@ namespace TouchDeck.UI
             _loading = true;
             try
             {
-                var screens = new List<Opt> { new("", "Auto-detect (the 2:1 / smallest extra screen)") };
+                var screens = new List<Opt> { new("", "Auto-detect (the screen your touchscreen is on)") };
                 foreach (var s in Screen.AllScreens)
                     screens.Add(new Opt(s.DeviceName, $"{s.DeviceName.Replace(@"\\.\", "")} — {s.Bounds.Width}×{s.Bounds.Height}{(s.Primary ? " (main screen)" : "")}"));
                 if (Cfg.MonitorDevice != "" && screens.All(o => (string)o.Value != Cfg.MonitorDevice))
@@ -956,7 +956,10 @@ namespace TouchDeck.UI
             var s = DeckWindow.FindScreen(Cfg);
             ScreenInfo.Text = Cfg.PreviewWindow || s == null
                 ? (s == null ? "· touchscreen not found — showing a preview window" : "· preview window")
-                : $"· deck on {s.DeviceName.Replace(@"\\.\", "")} ({s.Bounds.Width}×{s.Bounds.Height})";
+                : $"· deck on {s.DeviceName.Replace(@"\\.\", "")} ({s.Bounds.Width}×{s.Bounds.Height}) — {DeckWindow.ScreenReason(Cfg)}";
+            var warn = DeckWindow.TouchMappingWarning();
+            TouchWarnText.Text = warn ?? "";
+            TouchWarnBorder.Visibility = warn == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
         void Setting_Changed(object sender, RoutedEventArgs e)
