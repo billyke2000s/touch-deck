@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.7
+- **Scene icon picker: far more icons and scrolling.** ~90 hand-picked stream icons first, then every other icon in Windows' icon font. Drag up/down to scroll; the bottom row is cut off at about 10% so you can see there's more. The header shows how many icons there are.
+
 ## 0.6.6
 - **Scenes page shows OBS's own scenes.** The Scenes widget now defaults to every scene OBS reports, updated live as you add or rename scenes. No matching needed (the old roles view is still an option for automatic game switching). Existing default Scenes pages are switched over.
 - **Hold a scene to give it an icon.** An icon picker opens right on the deck; tap an icon, "No icon", or Cancel. Icons are saved per scene.

@@ -48,14 +48,46 @@ namespace TouchDeck.UI.Widgets
         string Mode => Config == null ? "all" : WidgetSchemas.Get(Config, "mode");
 
         // ---- per-scene icons (hold a scene to pick one) ----
-        /// <summary>Icons that suit stream scenes (Segoe Fluent / MDL2 glyph codes).</summary>
-        static readonly string[] PickerGlyphs =
+        /// <summary>Icons that suit stream scenes come first (Segoe Fluent / MDL2 glyph codes), then every other icon in the font.</summary>
+        static readonly string[] Favourites =
         {
-            "E7FC", "E720", "E714", "E722", "E8BD", "E716", "E77B", "E916",
-            "E823", "E708", "E734", "EB51", "E8D6", "E768", "E769", "E71A",
-            "E7E8", "E80F", "E7F4", "E945", "E706", "E909", "E946", "E7BA",
-            "E8A9", "E7C8", "E767", "E74F", "E790", "E8B9", "E895", "E713",
+            // stream & media
+            "E7FC", "E720", "E714", "E722", "E7C8", "E768", "E769", "E71A", "E892", "E893", "E8D6", "E767", "E74F", "E7F6", "E8B2", "E7F4", "E7F8", "E8EA", "E8B1", "E8EE",
+            // people & chat
+            "E716", "E77B", "E8BD", "E8F2", "E715", "E72D", "E8E1", "E8E0", "EB51", "EB52", "E734", "E735", "E76E", "E899",
+            // time & mood
+            "E823", "E916", "E787", "E708", "E706", "E945",
+            // places & things
+            "E80F", "E909", "E774", "E707", "E81D", "E804", "E709", "E8B9", "E790", "E70F", "EA86", "E7BE", "E8F1", "E8A5", "E8B7", "E719", "E8EF",
+            // status
+            "E946", "E7BA", "E783", "E73E", "E711", "E8FB", "E710", "E738", "E718", "E890", "E7B3",
+            // tech
+            "E713", "E895", "E72C", "E896", "E898", "E753", "E701", "E702", "E7E8", "E72E", "E785", "E9D9", "E8A9", "E80A", "E71D",
         };
+
+        static List<string>? _allGlyphs;
+        /// <summary>Favourites that exist in the installed icon font, then all the font's other icons.</summary>
+        static List<string> PickerGlyphs()
+        {
+            if (_allGlyphs != null) return _allGlyphs;
+            var (_, codes) = IconBrowser.LoadGlyphs();
+            var have = new HashSet<int>(codes);
+            var list = new List<string>();
+            var seen = new HashSet<int>();
+            foreach (var g in Favourites)
+            {
+                int c = int.Parse(g, System.Globalization.NumberStyles.HexNumber);
+                if ((have.Count == 0 || have.Contains(c)) && seen.Add(c)) list.Add(g);
+            }
+            foreach (var c in codes) if (seen.Add(c)) list.Add(c.ToString("X4"));
+            return _allGlyphs = list;
+        }
+
+        // picker scrolling (design units)
+        Canvas? _pickView;
+        FrameworkElement? _pickContent;
+        double _pickScroll, _pickMax, _dragFrom = double.NaN;
+
         string? _picking; // scene/role currently choosing an icon for
 
         static string IconKey(string region) => "icon:" + region;
@@ -68,9 +100,24 @@ namespace TouchDeck.UI.Widgets
             var r = RegionAt(local);
             if (r == null || !(r.StartsWith("scene:") || r.StartsWith("role:"))) return false; // elsewhere: normal edit behaviour
             _picking = r;
+            _pickScroll = 0;
             Rebuild();
             return true;
         }
+
+        // Dragging inside the picker scrolls it (instead of swiping pages).
+        public override bool CapturesDrag(Point local) => _picking != null;
+
+        public override void DragMove(Point start, Point local)
+        {
+            if (_pickView == null || _pickContent == null || ActualHeight <= 0) return;
+            if (double.IsNaN(_dragFrom)) _dragFrom = _pickScroll;
+            double scale = _H / ActualHeight; // screen px -> design units
+            _pickScroll = Math.Clamp(_dragFrom - (local.Y - start.Y) * scale, 0, _pickMax);
+            Canvas.SetTop(_pickContent, -_pickScroll);
+        }
+
+        public override void DragEnd(Point local) => _dragFrom = double.NaN;
 
         List<string> VisibleScenes()
         {
@@ -210,18 +257,21 @@ namespace TouchDeck.UI.Widgets
             dock.Children.Add(head);
 
             double areaW = _W - pad * 2, areaH = _H - pad * 2 - Math.Min(_H * 0.09, 26) * 2.2;
-            int n = PickerGlyphs.Length;
-            int cols = Math.Clamp((int)Math.Round(Math.Sqrt(n * areaW / Math.Max(1, areaH))), 4, n);
-            int rows = (int)Math.Ceiling(n / (double)cols);
-            double cell = Math.Min(areaW / cols, areaH / rows);
-            var grid = new UniformGrid { Columns = cols, Rows = rows, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var glyphs = PickerGlyphs();
+            // Size cells so a whole number of rows fits plus ~10% of the next one peeking in at the bottom,
+            // which shows there's more to scroll.
+            int fullRows = Math.Max(1, (int)Math.Floor(areaH / 120.0));
+            double cell = areaH / (fullRows + 0.1);
+            int cols = Math.Max(1, (int)Math.Floor(areaW / cell));
+            int rows = (int)Math.Ceiling(glyphs.Count / (double)cols);
+            var grid = new UniformGrid { Columns = cols, Rows = rows, Width = cols * cell, Height = rows * cell };
             var current = IconFor(_picking);
-            foreach (var g in PickerGlyphs)
+            foreach (var g in glyphs)
             {
                 bool sel = g.Equals(current, StringComparison.OrdinalIgnoreCase);
                 grid.Children.Add(new Border
                 {
-                    Tag = "region:pick:" + g, Width = cell - 6, Height = cell - 6, Margin = new Thickness(3), CornerRadius = new CornerRadius(cell * 0.18),
+                    Tag = "region:pick:" + g, Margin = new Thickness(3), CornerRadius = new CornerRadius(cell * 0.18),
                     Background = Theme.Brush(sel ? Theme.Accent(Cfg) : Color.FromArgb(35, 255, 255, 255)),
                     Child = new TextBlock
                     {
@@ -230,7 +280,15 @@ namespace TouchDeck.UI.Widgets
                     },
                 });
             }
-            dock.Children.Add(grid);
+            var view = new Canvas { ClipToBounds = true, Height = areaH, Width = areaW, Background = Brushes.Transparent };
+            Canvas.SetLeft(grid, (areaW - cols * cell) / 2);
+            _pickMax = Math.Max(0, rows * cell - areaH);
+            _pickScroll = Math.Clamp(_pickScroll, 0, _pickMax);
+            Canvas.SetTop(grid, -_pickScroll);
+            view.Children.Add(grid);
+            _pickView = view; _pickContent = grid;
+            title.Text = $"Icon for \"{name}\"  ·  drag to scroll ({glyphs.Count})";
+            dock.Children.Add(view);
             _root.Children.Add(dock);
         }
 
@@ -264,7 +322,7 @@ namespace TouchDeck.UI.Widgets
                     if (g == "none") Config.Props.Remove(IconKey(_picking)); else Config.Props[IconKey(_picking)] = g;
                     AppHost.ScheduleSave();
                 }
-                if (r != null && (r.StartsWith("pick:") || r == "cancel")) { _picking = null; Rebuild(); }
+                if (r != null && (r.StartsWith("pick:") || r == "cancel")) { _picking = null; _pickView = null; _pickContent = null; Rebuild(); }
                 return true;
             }
             if (r == null) return true;

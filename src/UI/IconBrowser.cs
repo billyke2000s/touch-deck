@@ -41,7 +41,10 @@ namespace TouchDeck.UI
             Fill();
         }
 
-        static (FontFamily, List<int>) LoadGlyphs()
+        static (FontFamily, List<int>)? _cache;
+        internal static (FontFamily, List<int>) LoadGlyphs() => _cache ??= LoadGlyphsUncached();
+
+        static (FontFamily, List<int>) LoadGlyphsUncached()
         {
             foreach (var name in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
             {
