@@ -68,6 +68,7 @@ namespace TouchDeck.UI
         // Track the cursor independently of pointer/mouse message order.
         readonly CursorRestoreTracker _cursorTracker = new();
         readonly CursorWall _wall = new();
+        readonly WindowKeeper _keeper = new();
         long _cursorRestoreUntil;
         long _lastNativeTouch = long.MinValue / 2;
 
@@ -161,6 +162,7 @@ namespace TouchDeck.UI
                 {
                     var b = _screen.Bounds;
                     _wall.Start(new CursorWall.Rect(b.Left, b.Top, b.Right, b.Bottom));
+                    _keeper.Start(new CursorWall.Rect(b.Left, b.Top, b.Right, b.Bottom)); // and keep other apps' windows off it
                 }
                 if (!_preview && Cfg.PanelMouse != PanelMouseMode.Off) { TrackCursor(); _cursorTimer.Start(); }
             };
@@ -188,6 +190,7 @@ namespace TouchDeck.UI
         {
             _tick.Stop(); _holdTimer.Stop(); _toastTimer.Stop(); _cursorTimer.Stop(); _fg.Stop();
             _wall.Dispose();
+            _keeper.Dispose();
             foreach (var t in _tiles) { try { t.SetActive(false); } catch { } }
             _ambient.SetActive(false);
             _aurora?.Stop();

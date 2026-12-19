@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.6
+- **Other apps' windows can't sit on the deck screen.** Any window that opens on, is moved to, or is activated on the touchscreen is moved to the screen your mouse is on (keeping size and maximised state). Taskbars, desktop, Start and menus are left alone. Always on.
+
 ## 0.5.5
 - Apps, files and links launched from the deck open on the screen your mouse is on, not the deck (ShellExecuteEx monitor hint). Apps that remember their own window position still reopen where they were.
 
