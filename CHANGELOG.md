@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.2
+- Twitch setup text: use `https://localhost` as the OAuth Redirect URL. Twitch's console now rejects http redirect URLs ("Redirect URIs must use HTTPS protocol"), even though its docs still show http://localhost:3000. The value is never used by TouchDeck.
+
 ## 0.6.1
 - **Updates install inside the app.** Check for updates (tray or Settings → Updates) now downloads the new TouchDeck.exe, checks it against GitHub's SHA-256 checksum, swaps it in and restarts, with no web page. If TouchDeck's folder isn't writable (e.g. Program Files) it says so and offers the release page instead.
 
