@@ -56,6 +56,10 @@ namespace TouchDeck
 
             if (warning != null) MessageBox.Show(warning, "TouchDeck");
             _ = CheckForUpdate();
+            // Check again every 6 hours while TouchDeck runs, so updates pop up without restarting it.
+            var updateTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(6) };
+            updateTimer.Tick += async (_, _) => await CheckForUpdate();
+            updateTimer.Start();
             bool autostarted = e.Args.Contains("--autostart");
             if (Services.Updater.JustUpdated(e.Args)) ShowBalloon("TouchDeck updated", $"You're now on {Services.UpdateChecker.Current.ToString(3)}.");
             if (cfg.RecoverTouchscreensOnStartup) _ = RecoverTouchscreensAfterStartup();
@@ -83,7 +87,11 @@ namespace TouchDeck
         {
             if (string.IsNullOrWhiteSpace(AppHost.Config.UpdateRepo)) return;
             var r = await Services.UpdateChecker.CheckAsync(AppHost.Config.UpdateRepo);
-            if (r.Newer) ShowBalloon("TouchDeck update available", r.Message + " — right-click the tray icon → Check for updates to install it.");
+            if (r.Newer)
+            {
+                AppHost.Deck?.OfferUpdate(r);
+                ShowBalloon("TouchDeck update available", r.Message + " — tap Install on the deck, or right-click the tray icon → Check for updates.");
+            }
         }
 
         async System.Threading.Tasks.Task CheckForUpdateFromTray()

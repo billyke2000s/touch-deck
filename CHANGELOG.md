@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.9
+- **Update pop-up on the deck:** when a new version is out, a card appears on the touchscreen with Install now / Later. Install downloads, verifies and restarts with a progress percentage. Later hides it for that version until TouchDeck restarts. It never appears while you're streaming or recording; it waits until you stop.
+- TouchDeck now checks for updates every 6 hours while running, as well as at startup.
+
 ## 0.6.8
 - **LIVE strip:** a thin strip across the top of the deck and the screensaver while OBS is streaming: "● LIVE 1:23:45 · 42 viewers". Live/offline comes from OBS (instant); viewers from Twitch when signed in (every 60 s). Turns amber with "DROPPING FRAMES" if more than 1% of frames dropped in the last second or the connection is congested (held 5 s). Grey "● REC" with a timer when only recording. Pages move down to make room, so nothing is covered. Settings → Look & feel to turn it off.
 - Now-playing screensaver: CPU / GPU / RAM line is about 40% bigger and brighter.

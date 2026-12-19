@@ -70,6 +70,12 @@ namespace TouchDeck.UI
         readonly CursorWall _wall = new();
         readonly WindowKeeper _keeper = new();
         LiveStrip _live = null!;
+        // update pop-up
+        Grid _updateLayer = null!;
+        Border _updateInstall = null!, _updateLater = null!;
+        TextBlock _updateTitle = null!, _updateBody = null!;
+        Services.UpdateChecker.Result? _pendingUpdate;
+        string _dismissedUpdate = "";
         long _cursorRestoreUntil;
         long _lastNativeTouch = long.MinValue / 2;
 
@@ -120,6 +126,7 @@ namespace TouchDeck.UI
             _live = new LiveStrip(Cfg);
             _live.VisibilityChangedByState += UpdateDotsMargin;
             _root.Children.Add(_live);
+            BuildUpdatePopup();
 
             // Twitch alert banner (above everything, even the screensaver)
             _alertIcon = new TextBlock { FontFamily = Theme.EmojiFont, FontSize = 54, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
@@ -511,6 +518,13 @@ namespace TouchDeck.UI
             _lastInput = DateTime.Now;
             var t = new TouchState { Start = p, Last = p, Down = DateTime.Now };
             _touches[id] = t;
+            if (_updateLayer.Visibility == Visibility.Visible)
+            {
+                t.Consumed = true;
+                if (Hit(_updateInstall, p)) InstallPendingUpdate();
+                else if (Hit(_updateLater, p)) DismissUpdate();
+                return;
+            }
             if (_ambientShown)
             {
                 // first touch just wakes the deck up
@@ -884,6 +898,7 @@ namespace TouchDeck.UI
         // ---------------------------------------------------------------- live updates & idle
         void OnTick()
         {
+            MaybeShowUpdate();
             _ = RefreshMedia();
             AppHost.Fps.Sample();
             UpdateLive();
@@ -991,6 +1006,84 @@ namespace TouchDeck.UI
                 Theme.Animate(_alert, OpacityProperty, 0, 400, lvl, done: (_, _) => ShowNextAlert());
             };
             hold.Start();
+        }
+
+        // ---------------------------------------------------------------- update pop-up
+        void BuildUpdatePopup()
+        {
+            Border Button(string text, Color bg) => new()
+            {
+                CornerRadius = new CornerRadius(14), Padding = new Thickness(26, 12, 26, 12), Margin = new Thickness(8, 0, 8, 0), Background = Theme.Brush(bg),
+                Child = new TextBlock { Text = text, FontFamily = Theme.UiFont, FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White },
+            };
+            _updateTitle = new TextBlock { FontFamily = Theme.UiFont, FontSize = 28, FontWeight = FontWeights.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center };
+            _updateBody = new TextBlock { FontFamily = Theme.UiFont, FontSize = 17, Foreground = Theme.Brush(Color.FromArgb(200, 255, 255, 255)), HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 520, Margin = new Thickness(0, 8, 0, 18) };
+            _updateInstall = Button("Install now", Theme.Accent(Cfg));
+            _updateLater = Button("Later", Color.FromArgb(70, 255, 255, 255));
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            buttons.Children.Add(_updateInstall); buttons.Children.Add(_updateLater);
+            var icon = new TextBlock { Text = "\uE896", FontFamily = Theme.IconFont, FontSize = 40, Foreground = Theme.Brush(Theme.Accent(Cfg)), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) };
+            var card = new Border
+            {
+                CornerRadius = new CornerRadius(22), Padding = new Thickness(34, 24, 34, 24), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Background = Theme.Brush(Color.FromArgb(245, 0x16, 0x18, 0x22)), BorderBrush = Theme.Brush(Theme.Accent(Cfg)), BorderThickness = new Thickness(2),
+                Child = new StackPanel { Children = { icon, _updateTitle, _updateBody, buttons } },
+            };
+            _updateLayer = new Grid { Visibility = Visibility.Collapsed, Background = Theme.Brush(Color.FromArgb(150, 0, 0, 0)), IsHitTestVisible = false };
+            _updateLayer.Children.Add(new Viewbox { Child = new Grid { Width = 720, Height = 360, Children = { card } } });
+            _root.Children.Add(_updateLayer);
+        }
+
+        /// <summary>Shows the update pop-up on the deck (not while live or recording, since installing restarts TouchDeck;
+        /// it waits until you stop). "Later" hides it for that version until TouchDeck next starts.</summary>
+        public void OfferUpdate(Services.UpdateChecker.Result r)
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!r.Newer || r.Latest == _dismissedUpdate) return;
+                _pendingUpdate = r;
+                _updateTitle.Text = $"Update available: {r.Latest}";
+                _updateBody.Text = $"You're on {Services.UpdateChecker.Current.ToString(3)}. Installing takes a few seconds and restarts TouchDeck.";
+                MaybeShowUpdate();
+            });
+        }
+
+        void MaybeShowUpdate()
+        {
+            if (_pendingUpdate == null || _updateLayer.Visibility == Visibility.Visible) return;
+            if (AppHost.Obs.Connected && (AppHost.Obs.Streaming || AppHost.Obs.Recording)) return; // never mid-stream
+            _updateLayer.Opacity = 0;
+            _updateLayer.Visibility = Visibility.Visible;
+            Theme.Animate(_updateLayer, OpacityProperty, 1, 250, Cfg.Animations);
+        }
+
+        void DismissUpdate()
+        {
+            if (_pendingUpdate != null) _dismissedUpdate = _pendingUpdate.Latest;
+            _pendingUpdate = null;
+            _updateLayer.Visibility = Visibility.Collapsed;
+        }
+
+        async void InstallPendingUpdate()
+        {
+            var r = _pendingUpdate;
+            if (r == null) return;
+            _updateLater.Visibility = Visibility.Collapsed;
+            ((TextBlock)_updateInstall.Child).Text = "Downloading…";
+            _updateBody.Text = "Downloading the update…";
+            var progress = new Progress<double>(f => _updateBody.Text = $"Downloading the update… {f:P0}");
+            await ((App)Application.Current).InstallUpdate(r, progress);
+            // Only reached if it failed (on success TouchDeck exits); the app shows why.
+            _updateLater.Visibility = Visibility.Visible;
+            ((TextBlock)_updateInstall.Child).Text = "Install now";
+            DismissUpdate();
+        }
+
+        bool Hit(FrameworkElement el, Point p)
+        {
+            if (!el.IsVisible) return false;
+            var local = TranslatePoint(p, el);
+            return local.X >= 0 && local.Y >= 0 && local.X <= el.ActualWidth && local.Y <= el.ActualHeight;
         }
 
         public void Toast(string text)
