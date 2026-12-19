@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.3
+- **Mouse can no longer go onto the deck screen.** A low-level mouse hook acts as a wall around the deck monitor: a real mouse slides along its edge instead of crossing. Always on. Touch input is unaffected. If the cursor ever ends up on the deck (e.g. at startup), it's moved back to the nearest other screen.
+
 ## 0.5.2
 - System tray: one Restart deck command repairs HID touchscreens and re-detects the display. Added Check for updates (opens the release download page when newer).
 - Cursor protection now covers native touch and delayed mouse promotion, as well as mouse-emulating panels. Normal mouse travel onto the deck is distinguished from rapid jumps.

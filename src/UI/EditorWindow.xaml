@@ -314,7 +314,7 @@
               <CheckBox x:Name="LongPressCheck" Content="Long-press a tile to edit it" Click="Setting_Changed"/>
               <CheckBox x:Name="AutoPagesCheck" Content="Per-game pages (jump to a page when its game is in front)" Click="Setting_Changed"/>
 
-              <TextBlock Text="Keep mouse cursor on its original monitor" Style="{StaticResource Caption}"/>
+              <TextBlock Text="Your mouse can never move onto the deck screen (always on). If you touch the deck, put the cursor back afterwards:" TextWrapping="Wrap" Style="{StaticResource Caption}"/>
               <ComboBox x:Name="PanelMouseCombo" DisplayMemberPath="Text" SelectedValuePath="Value" SelectionChanged="Setting_Changed"/>
 
               <TextBlock Text="Touchscreen recovery" Style="{StaticResource Caption}"/>
