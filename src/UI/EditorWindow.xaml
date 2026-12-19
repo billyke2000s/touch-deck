@@ -401,7 +401,7 @@
               <TextBlock Text="Twitch" Style="{StaticResource SectionTitle}"/>
               <TextBlock Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0"
                          Text="One-time setup: go to dev.twitch.tv/console → Register Your Application → any name, 
-OAuth Redirect URL: Twitch makes you fill this in, but TouchDeck never uses it (you sign in with a code at twitch.tv/activate, nothing is redirected). Enter https://localhost, or any https address such as your own website. Category: Application Integration, Client Type: Public. Copy its Client ID here, then Sign in."/>
+OAuth Redirect URL http://localhost:3000 (exactly what Twitch's Device Code Flow docs say; TouchDeck never actually uses it, you sign in with a code at twitch.tv/activate). Category: Application Integration, Client Type: Public. Copy its Client ID here, then Sign in."/>
               <TextBlock Text="Client ID" Style="{StaticResource Caption}"/>
               <TextBox x:Name="TwitchClientIdBox" TextChanged="TwitchSetting_Changed"/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">

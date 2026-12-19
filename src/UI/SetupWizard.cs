@@ -129,7 +129,7 @@ namespace TouchDeck.UI
             var sp = new StackPanel();
             sp.Children.Add(H("💜 Twitch (optional)"));
             sp.Children.Add(P("For clip / marker / ad / shoutout keys, alerts on the deck, and changing your title + category when a game starts.\n\n" +
-                              "One-time: dev.twitch.tv/console → Register Your Application → any name, OAuth Redirect URL: Twitch makes you fill this in, but TouchDeck never uses it (you sign in with a code at twitch.tv/activate, nothing is redirected). Enter https://localhost, or any https address such as your own website, " +
+                              "One-time: dev.twitch.tv/console → Register Your Application → any name, OAuth Redirect URL http://localhost:3000 (exactly what Twitch's Device Code Flow docs say; TouchDeck never actually uses it, you sign in with a code at twitch.tv/activate), " +
                               "Category Application Integration, Client Type Public. Paste its Client ID:"));
             var id = new TextBox { Text = Cfg.TwitchClientId };
             var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), Foreground = Brush("FgMuted"),

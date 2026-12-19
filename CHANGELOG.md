@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.8
+- Twitch setup text now matches Twitch's Device Code Flow docs exactly: OAuth Redirect URL `http://localhost:3000`, Client Type Public.
+
 ## 0.5.7
 - Twitch setup text: the OAuth Redirect URL Twitch asks for is never used by TouchDeck (device code sign-in). Use https://localhost (the console rejected http://localhost for a user).
 
