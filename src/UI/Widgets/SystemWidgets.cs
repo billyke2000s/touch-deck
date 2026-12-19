@@ -320,4 +320,37 @@ namespace TouchDeck.UI.Widgets
             }
         }
     }
+
+    /// <summary>Version number and a small credit. Purely informational: tapping it does nothing.</summary>
+    public sealed class AboutWidget : TileView
+    {
+        public AboutWidget(int row, int col) : base(row, col) { }
+
+        public override void Apply(ButtonConfig? b, AppConfig cfg)
+        {
+            Config = b; Cfg = cfg;
+            FaceContent.Children.Clear();
+            var accent = Theme.Parse(b?.Color, Theme.Accent(cfg));
+            SetWidgetFace(accent);
+            if (b == null) return;
+            var credit = WidgetSchemas.Get(b, "credit");
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var name = Text(22, FontWeights.SemiBold, 200); name.Text = "TouchDeck"; name.HorizontalAlignment = HorizontalAlignment.Center;
+            var ver = Text(46, FontWeights.Bold, 255, Theme.Accent(cfg)); ver.Text = "v" + Services.UpdateChecker.Current.ToString(3); ver.HorizontalAlignment = HorizontalAlignment.Center;
+            var thanks = Text(17, FontWeights.Normal, 210); thanks.Text = "thanks for using it \u2665"; thanks.HorizontalAlignment = HorizontalAlignment.Center; thanks.Margin = new Thickness(0, 6, 0, 0);
+            sp.Children.Add(name); sp.Children.Add(ver); sp.Children.Add(thanks);
+            if (!string.IsNullOrWhiteSpace(credit))
+            {
+                var c = Text(13, FontWeights.Normal, 130); c.Text = credit; c.HorizontalAlignment = HorizontalAlignment.Center; c.Margin = new Thickness(0, 4, 0, 0);
+                c.TextWrapping = TextWrapping.Wrap; c.TextAlignment = TextAlignment.Center; c.MaxWidth = 180;
+                sp.Children.Add(c);
+            }
+            FaceContent.Children.Add(Design(sp, out _));
+        }
+
+        // Informational only: no press effect, no action.
+        public override void PressDown(Point local) { }
+        public override void PressRelease() { }
+        public override bool Tap(Point local) => true;
+    }
 }

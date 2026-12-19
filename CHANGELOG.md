@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.4
+- **About tile:** the last tile on the Main page now shows your TouchDeck version and a small thank-you / credit. Tapping it does nothing. Existing setups: the default "More" key there is swapped for it (a key you customised is left alone). It's also in the widget list, and the credit line is editable.
+
 ## 0.6.3
 - Page dots only count pages that have something on them (empty pages are skipped when swiping), and the current page's name shows next to the dots.
 

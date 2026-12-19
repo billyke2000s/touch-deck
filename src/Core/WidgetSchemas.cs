@@ -151,6 +151,13 @@ namespace TouchDeck.Core
                     new("label", "Label", PropKind.Text, "MIC"),
                 }),
 
+            [WidgetType.About] = new(WidgetType.About, "About", "E946", 1, 1,
+                "Shows which TouchDeck version you're on and a small thank-you. Does nothing when tapped.",
+                new PropDef[]
+                {
+                    new("credit", "Credit line", PropKind.Text, "made by billyke2000s & Claude"),
+                }),
+
             [WidgetType.StreamHealth] = new(WidgetType.StreamHealth, "Stream health", "E9D9", 2, 1,
                 "Live time, bitrate, dropped frames, OBS FPS and CPU. Turns red when frames drop.",
                 Array.Empty<PropDef>()),

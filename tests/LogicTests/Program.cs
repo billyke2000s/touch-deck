@@ -29,7 +29,7 @@ Check(cursor.CanProtect(PanelMouseMode.On, false, 800), "always mode restores re
 
 // ---- config, migration, layout ----
 var cfg = new AppConfig(); cfg.Normalize();
-Check(cfg.Pages.Count == 6 && cfg.Version == 5, "fresh config has 6 default pages, version 5");
+Check(cfg.Pages.Count == 6 && cfg.Version == 6, "fresh config has 6 default pages, version 6");
 var tmp = Path.GetTempFileName();
 File.WriteAllText(tmp, ConfigStore.Serialize(cfg));
 var back = ConfigStore.LoadFrom(tmp);
@@ -43,9 +43,9 @@ Check(back.Pages[2].Buttons.First(b => b.Widget == WidgetType.Visualizer).Prop("
 var v1 = new AppConfig { Version = 1 };
 v1.Pages.Add(new PageConfig { Name = "Mine" });
 v1.Pages[0].Set(new ButtonConfig { Label = "X", Action = ActionType.Hotkey, Value = "F13" }, 0, 0);
-File.WriteAllText(tmp, ConfigStore.Serialize(v1).Replace("\"Version\": 5", "\"Version\": 1"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v1).Replace("\"Version\": 6", "\"Version\": 1"));
 var mig = ConfigStore.LoadFrom(tmp);
-Check(mig.Version == 5 && mig.Pages.Select(p => p.Name).SequenceEqual(new[] { "Mine", "Widgets", "Stream", "Scenes", "Live" }), "v0.1 config migrates, keeping user pages: " + string.Join(",", mig.Pages.Select(p => p.Name)));
+Check(mig.Version == 6 && mig.Pages.Select(p => p.Name).SequenceEqual(new[] { "Mine", "Widgets", "Stream", "Scenes", "Live" }), "v0.1 config migrates, keeping user pages: " + string.Join(",", mig.Pages.Select(p => p.Name)));
 mig.Normalize();
 Check(mig.Pages.Count == 5, "migration doesn't run twice");
 
@@ -54,7 +54,7 @@ var v2 = new AppConfig { Version = 2 };
 v2.Pages.Add(new PageConfig { Name = "P" });
 v2.Pages[0].Set(new ButtonConfig { Label = "Mute mic", Action = ActionType.ObsToggleMute, Value = "Mic/Aux" }, 0, 0);
 v2.Pages[0].Set(new ButtonConfig { Label = "Mute game", Action = ActionType.ObsToggleMute, Value = "Game Audio" }, 0, 1);
-File.WriteAllText(tmp, ConfigStore.Serialize(v2).Replace("\"Version\": 5", "\"Version\": 2"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v2).Replace("\"Version\": 6", "\"Version\": 2"));
 var m3 = ConfigStore.LoadFrom(tmp);
 Check(m3.Pages[0].Get(0, 0)!.Action == ActionType.MicMute && m3.Pages[0].Get(0, 1)!.Action == ActionType.ObsToggleMute, "v0.2 'Mute mic' key becomes system-wide mic mute; other OBS mutes kept");
 Check(cfg.Pages.SelectMany(p => p.Buttons).Where(b => b.Label == "Mute mic").All(b => b.Action == ActionType.MicMute), "default Mute mic keys use system-wide mute");
@@ -81,7 +81,7 @@ var v3 = new AppConfig { Version = 3 };
 v3.Pages.Add(new PageConfig { Name = "Stream" });
 v3.Pages[0].Set(new ButtonConfig { Label = "Gaming", Action = ActionType.ObsScene, Value = "Gaming" }, 0, 0);
 v3.Pages[0].Set(new ButtonConfig { Label = "My scene", Action = ActionType.ObsScene, Value = "Gaming" }, 0, 1);
-File.WriteAllText(tmp, ConfigStore.Serialize(v3).Replace("\"Version\": 5", "\"Version\": 3"));
+File.WriteAllText(tmp, ConfigStore.Serialize(v3).Replace("\"Version\": 6", "\"Version\": 3"));
 var m4 = ConfigStore.LoadFrom(tmp);
 Check(m4.Pages[0].Get(0, 0)!.Action == ActionType.SceneRole && m4.Pages[0].Get(0, 0)!.Value == "Gameplay" && m4.Pages[0].Get(0, 1)!.Action == ActionType.ObsScene,
       "v0.3 default Gaming key becomes a Gameplay role key; custom scene keys untouched");
@@ -167,5 +167,15 @@ Check(st.Online == 2 && st.Max == 20 && st.Version == "1.21.1" && st.Motd == "My
       $"Minecraft ping parses status (motd='{st.Motd}')");
 Check(WeatherService.Describe(61).Text == "Rain" && WeatherService.Describe(0, false).Symbol == "☾", "weather codes map to text/symbols");
 
+// v0.5 -> v0.6: the default "More" key on Main becomes the About tile
+var v5 = new AppConfig(); v5.Normalize();
+var mainP = v5.Pages.First(p => p.Name == "Main");
+mainP.Buttons.RemoveAll(b => b.Row == 2 && b.Col == 5);
+mainP.Buttons.Add(new ButtonConfig { Row = 2, Col = 5, Label = "More", Action = ActionType.PageNext });
+File.WriteAllText(tmp, ConfigStore.Serialize(v5).Replace("\"Version\": 6", "\"Version\": 5"));
+var m6 = ConfigStore.LoadFrom(tmp);
+var at = m6.Pages.First(p => p.Name == "Main").Get(2, 5);
+Check(m6.Version == 6 && at?.Widget == WidgetType.About && !m6.Pages.First(p => p.Name == "Main").Buttons.Any(b => b.Label == "More"), "v0.6 swaps the default More key for the About tile");
+Check(new AppConfig { Pages = Defaults.CreatePages() }.Pages.First(p => p.Name == "Main").Get(2, 5)?.Widget == WidgetType.About, "fresh Main page ends with the About tile");
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;

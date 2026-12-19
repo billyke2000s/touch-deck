@@ -60,7 +60,7 @@ namespace TouchDeck.Core
     {
         Key, NowPlaying, Clock, Sensors, Graph, Mixer, Visualizer,
         ObsPreview, WebPanel, Webcam, Weather, Timer, Photos, Twitch, Minecraft, Proxmox,
-        Scenes, MicMeter, StreamHealth,
+        Scenes, MicMeter, StreamHealth, About,
     }
 
     public enum MediaCommand { PlayPause, Next, Previous, Stop, VolumeUp, VolumeDown, Mute }
@@ -185,7 +185,7 @@ namespace TouchDeck.Core
 
     public sealed class AppConfig
     {
-        public int Version { get; set; } = 5;
+        public int Version { get; set; } = 6;
         public int Rows { get; set; } = 3;
         public int Cols { get; set; } = 6;
         /// <summary>Windows device name of the touchscreen, e.g. \\.\DISPLAY2. Empty = auto-detect.</summary>
@@ -360,6 +360,18 @@ namespace TouchDeck.Core
                 if (!Pages.Any(x => x.Name == "Live")) Pages.Add(Defaults.CreatePages().First(x => x.Name == "Live"));
                 Version = 5;
             }
+            if (Version < 6)
+            {
+                // v0.5 → v0.6: the default "More" key on Main (swiping does that) becomes the About tile
+                var mainPage = Pages.FirstOrDefault(x => x.Name == "Main");
+                var more = mainPage?.Buttons.FirstOrDefault(b => b.Label == "More" && b.Action == ActionType.PageNext && b.Widget == WidgetType.Key);
+                if (mainPage != null && more != null)
+                {
+                    mainPage.Buttons.Remove(more);
+                    mainPage.Buttons.Add(new ButtonConfig { Row = more.Row, Col = more.Col, Label = "About", Color = more.Color, Action = ActionType.None, Widget = WidgetType.About });
+                }
+                Version = 6;
+            }
             foreach (var p in Pages)
             {
                 p.Buttons ??= new();
@@ -409,7 +421,7 @@ namespace TouchDeck.Core
                     B(2,2,"GPU","",slate,ActionType.None, tile: TileKind.Gpu),
                     B(2,3,"RAM","",slate,ActionType.None, tile: TileKind.Ram),
                     B(2,4,"Discord mute","glyph:E720",green,ActionType.Hotkey,"Ctrl+Shift+M"),
-                    B(2,5,"More","glyph:E72A",slate,ActionType.PageNext),
+                    new ButtonConfig { Row = 2, Col = 5, Label = "About", Color = slate, Action = ActionType.None, Widget = WidgetType.About },
                 }
             };
             var apps = new PageConfig
