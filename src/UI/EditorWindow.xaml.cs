@@ -921,6 +921,7 @@ namespace TouchDeck.UI
                 SoundVolSlider.Value = Cfg.PressVolume;
                 Clock24Check.IsChecked = Cfg.Clock24h;
                 AutostartCheck.IsChecked = Cfg.StartWithWindows;
+                TouchRecoveryCheck.IsChecked = Cfg.RecoverTouchscreensOnStartup;
                 IdleCombo.SelectedValue = Cfg.IdleSeconds;
                 if (IdleCombo.SelectedIndex < 0) IdleCombo.SelectedValue = 60;
                 AmbientCombo.SelectedValue = Cfg.AmbientStyle;
@@ -987,6 +988,7 @@ namespace TouchDeck.UI
             Cfg.PressVolume = Math.Round(SoundVolSlider.Value, 2);
             Cfg.Clock24h = Clock24Check.IsChecked == true;
             Cfg.StartWithWindows = AutostartCheck.IsChecked == true;
+            Cfg.RecoverTouchscreensOnStartup = TouchRecoveryCheck.IsChecked == true;
             if (IdleCombo.SelectedValue is int idle) Cfg.IdleSeconds = idle;
             if (AmbientCombo.SelectedValue is AmbientStyle st) Cfg.AmbientStyle = st;
             if (CycleCombo.SelectedItem is int cyc) Cfg.CycleSeconds = cyc;
@@ -1006,6 +1008,14 @@ namespace TouchDeck.UI
             if (oldRows != Cfg.Rows || oldCols != Cfg.Cols) { RenderPreview(); SelectCell(_sel); }
             UpdateSettingsVisibility();
             UpdateScreenInfo();
+        }
+
+        async void TouchRecovery_Click(object sender, RoutedEventArgs e)
+        {
+            TouchRecoveryButton.IsEnabled = false;
+            TouchRecoveryStatus.Text = "Waiting for Windows touchscreen recovery...";
+            try { TouchRecoveryStatus.Text = await TouchscreenRecovery.RestartAsync(); }
+            finally { TouchRecoveryButton.IsEnabled = true; }
         }
 
         void RefreshScreens_Click(object sender, RoutedEventArgs e) { LoadSettings(); AppHost.RecreateDeck(); }

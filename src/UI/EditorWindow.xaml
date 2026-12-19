@@ -317,6 +317,12 @@
               <TextBlock Text="If the panel acts like a mouse" Style="{StaticResource Caption}"/>
               <ComboBox x:Name="PanelMouseCombo" DisplayMemberPath="Text" SelectedValuePath="Value" SelectionChanged="Setting_Changed"/>
 
+              <TextBlock Text="Touchscreen recovery" Style="{StaticResource Caption}"/>
+              <CheckBox x:Name="TouchRecoveryCheck" Content="Restart touchscreens when TouchDeck starts" Click="Setting_Changed"/>
+              <TextBlock Text="For screens that stop responding after reboot. Windows administrator approval is required each time. All connected standard HID touchscreens briefly disconnect; calibration is kept." TextWrapping="Wrap" Foreground="{StaticResource FgMuted}" FontSize="12" Margin="0,4,0,8"/>
+              <Button x:Name="TouchRecoveryButton" Content="Restart touchscreens now (admin)" Click="TouchRecovery_Click" HorizontalAlignment="Left"/>
+              <TextBlock x:Name="TouchRecoveryStatus" TextWrapping="Wrap" Foreground="{StaticResource FgMuted}" FontSize="12" Margin="0,4,0,0"/>
+
               <TextBlock Text="Look &amp; feel" Style="{StaticResource SectionTitle}"/>
               <TextBlock Text="Animations" Style="{StaticResource Caption}"/>
               <ComboBox x:Name="AnimCombo" DisplayMemberPath="Text" SelectedValuePath="Value" SelectionChanged="Setting_Changed"/>

@@ -56,6 +56,7 @@ namespace TouchDeck
             if (warning != null) MessageBox.Show(warning, "TouchDeck");
             _ = CheckForUpdate();
             bool autostarted = e.Args.Contains("--autostart");
+            if (cfg.RecoverTouchscreensOnStartup) _ = RecoverTouchscreensAfterStartup();
             if (firstRun || !cfg.SetupDone)
             {
                 new UI.SetupWizard().Show();
@@ -66,6 +67,14 @@ namespace TouchDeck
             {
                 ShowBalloon("TouchDeck is running", "Touchscreen not found, so the deck is in a preview window.");
             }
+        }
+
+        async System.Threading.Tasks.Task RecoverTouchscreensAfterStartup()
+        {
+            // Give the plug-and-play stack a few seconds to enumerate devices after login.
+            await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(5));
+            if (!AppHost.Config.RecoverTouchscreensOnStartup) return;
+            ShowBalloon("Touchscreen recovery", await TouchscreenRecovery.RestartAsync());
         }
 
         async System.Threading.Tasks.Task CheckForUpdate()
@@ -95,6 +104,8 @@ namespace TouchDeck
             menu.Items.Add("Edit keys…", null, (_, _) => Dispatcher.Invoke(() => AppHost.OpenEditor()));
             menu.Items.Add("Settings…", null, (_, _) => Dispatcher.Invoke(() => AppHost.OpenEditor(settings: true)));
             menu.Items.Add("Restart deck (re-detect screen)", null, (_, _) => Dispatcher.Invoke(AppHost.RecreateDeck));
+            menu.Items.Add("Restart touchscreens now (admin)", null, async (_, _) =>
+                ShowBalloon("Touchscreen recovery", await TouchscreenRecovery.RestartAsync()));
             menu.Items.Add(new WinForms.ToolStripSeparator());
             menu.Items.Add("Open settings folder", null, (_, _) =>
             {

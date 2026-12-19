@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1
+- Optional touchscreen recovery on startup and manual repair in Settings / system tray. Discovers connected standard HID touchscreens by their HID usage, without vendor-specific IDs; requires administrator approval.
+
 ## 0.5.0
 - **Twitch:**
   - Sign in with a code at twitch.tv/activate (device code flow, your own free Public app Client ID). Tokens are stored encrypted.

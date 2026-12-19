@@ -4,6 +4,10 @@ A touchscreen command centre for Windows: stream-deck keys, live widgets and an 
 
 > **Status: v0.5, untested on real hardware.** It was built on Linux for Windows x64. The cross-platform logic tests pass (`tests/LogicTests`). The app itself has **not been run on Windows or with the touchscreen yet**. See [TESTING.md](TESTING.md).
 
+## Touchscreen stops responding after reboot?
+
+In **Settings > Touchscreen recovery**, enable **Restart touchscreens when TouchDeck starts**. If Start TouchDeck with Windows is enabled, repair runs shortly after Windows login. Approve the Windows administrator prompt. You can also use **Restart touchscreens now (admin)** in Settings or the tray menu. The repair targets only present standard HID touchscreen collections, not USB hubs, keyboards, mice or display calibration. Some hardware faults or vendor-specific non-HID panels may still require physically reconnecting the USB cable.
+
 ## What's in it
 
 ### Layout

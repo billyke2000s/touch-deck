@@ -17,6 +17,10 @@ Check(cfg.Pages.Count == 6 && cfg.Version == 5, "fresh config has 6 default page
 var tmp = Path.GetTempFileName();
 File.WriteAllText(tmp, ConfigStore.Serialize(cfg));
 var back = ConfigStore.LoadFrom(tmp);
+Check(!back.RecoverTouchscreensOnStartup, "touchscreen recovery is opt-in on existing and new configurations");
+back.RecoverTouchscreensOnStartup = true;
+File.WriteAllText(tmp, ConfigStore.Serialize(back));
+Check(ConfigStore.LoadFrom(tmp).RecoverTouchscreensOnStartup, "touchscreen recovery preference survives restart");
 Check(back.Pages.Count == 6 && back.Pages[2].Buttons.Any(b => b.Widget == WidgetType.Mixer), "JSON round trip keeps widgets");
 Check(back.Pages[2].Buttons.First(b => b.Widget == WidgetType.Visualizer).Prop("style") == "mirror", "widget props survive round trip");
 

@@ -199,6 +199,7 @@ namespace TouchDeck.Core
         public double AmbientDim { get; set; } = 0.0;
         public bool Clock24h { get; set; } = true;
         public bool StartWithWindows { get; set; } = true;
+        public bool RecoverTouchscreensOnStartup { get; set; } = false;
         public bool LongPressToEdit { get; set; } = true;
         public string Accent { get; set; } = "#7C5CFF";
 
