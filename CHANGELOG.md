@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.1
+- **Updates install inside the app.** Check for updates (tray or Settings → Updates) now downloads the new TouchDeck.exe, checks it against GitHub's SHA-256 checksum, swaps it in and restarts, with no web page. If TouchDeck's folder isn't writable (e.g. Program Files) it says so and offers the release page instead.
+
 ## 0.6.0
 - **Updates work:** every version bump pushed to GitHub now publishes a GitHub release with the exe automatically, so Check for updates finds it.
 - Check for updates says "No releases published yet" instead of an error when a repo has none.

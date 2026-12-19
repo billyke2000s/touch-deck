@@ -19,6 +19,7 @@ namespace TouchDeck
         protected override async void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+            Services.Updater.AfterUpdate(e.Args); // after an in-app update: wait for the old version to close
 
             _single = new Mutex(true, @"Local\TouchDeck.SingleInstance", out bool first);
             if (!first)
@@ -56,6 +57,7 @@ namespace TouchDeck
             if (warning != null) MessageBox.Show(warning, "TouchDeck");
             _ = CheckForUpdate();
             bool autostarted = e.Args.Contains("--autostart");
+            if (Services.Updater.JustUpdated(e.Args)) ShowBalloon("TouchDeck updated", $"You're now on {Services.UpdateChecker.Current.ToString(3)}.");
             if (cfg.RecoverTouchscreensOnStartup) _ = RecoverTouchscreensAfterStartup();
             if (firstRun || !cfg.SetupDone)
             {
@@ -81,7 +83,7 @@ namespace TouchDeck
         {
             if (string.IsNullOrWhiteSpace(AppHost.Config.UpdateRepo)) return;
             var r = await Services.UpdateChecker.CheckAsync(AppHost.Config.UpdateRepo);
-            if (r.Newer) ShowBalloon("TouchDeck update available", r.Message + " — open Settings → Updates.");
+            if (r.Newer) ShowBalloon("TouchDeck update available", r.Message + " — right-click the tray icon → Check for updates to install it.");
         }
 
         async System.Threading.Tasks.Task CheckForUpdateFromTray()
@@ -95,10 +97,19 @@ namespace TouchDeck
             ShowBalloon("TouchDeck updates", "Checking for updates...");
             var result = await Services.UpdateChecker.CheckAsync(repo);
             if (!result.Newer) { ShowBalloon("TouchDeck updates", result.Message); return; }
-            if (MessageBox.Show(result.Message + "\n\nOpen the release page to download the update?", "TouchDeck update", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            if (MessageBox.Show(result.Message + "\n\nInstall it now? TouchDeck will restart.", "TouchDeck update", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes) return;
+            await InstallUpdate(result);
+        }
+
+        /// <summary>Download, swap and restart. Falls back to the release page if it can't install in place.</summary>
+        public async System.Threading.Tasks.Task InstallUpdate(Services.UpdateChecker.Result result, IProgress<double>? progress = null)
+        {
+            ShowBalloon("TouchDeck update", $"Downloading {result.Latest}…");
+            var error = await Services.Updater.InstallAsync(result, progress);
+            if (error == null) { ExitApp(); return; }
+            if (MessageBox.Show(error + "\n\nOpen the release page to download it manually?", "TouchDeck update", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
             {
-                try { Process.Start(new ProcessStartInfo(result.Url) { UseShellExecute = true }); }
-                catch (Exception ex) { AppHost.Log(ex); ShowBalloon("TouchDeck updates", "Couldn't open the release page."); }
+                try { Process.Start(new ProcessStartInfo(result.Url) { UseShellExecute = true }); } catch { }
             }
         }
 

@@ -13,7 +13,7 @@ namespace TouchDeck.UI
     public partial class EditorWindow
     {
         CancellationTokenSource? _twitchLogin;
-        string _updateUrl = "";
+        Services.UpdateChecker.Result? _update;
 
         void InitServicesSettings()
         {
@@ -129,12 +129,20 @@ namespace TouchDeck.UI
 
         async void CheckUpdates_Click(object sender, RoutedEventArgs e)
         {
-            if (!string.IsNullOrEmpty(_updateUrl)) { try { Process.Start(new ProcessStartInfo(_updateUrl) { UseShellExecute = true }); } catch { } return; }
+            var btn = (Button)sender;
+            if (_update != null)
+            {
+                btn.IsEnabled = false;
+                var progress = new Progress<double>(f => UpdateStatusText.Text = $"Downloading {_update.Latest}… {f:P0}");
+                try { await ((App)Application.Current).InstallUpdate(_update, progress); }
+                finally { btn.IsEnabled = true; }
+                return;
+            }
             if (string.IsNullOrWhiteSpace(Cfg.UpdateRepo)) { UpdateStatusText.Text = "Enter the GitHub repo first (owner/repo)."; return; }
             UpdateStatusText.Text = "Checking…";
             var r = await UpdateChecker.CheckAsync(Cfg.UpdateRepo);
             UpdateStatusText.Text = r.Message;
-            if (r.Newer) { _updateUrl = r.Url; ((Button)sender).Content = "Download"; }
+            if (r.Newer) { _update = r; btn.Content = "Install update"; }
         }
 
         void RunWizard_Click(object sender, RoutedEventArgs e) => new SetupWizard { Owner = this }.Show();

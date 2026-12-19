@@ -7,7 +7,7 @@ namespace TouchDeck.Services
     /// <summary>Checks a GitHub repo's latest release (e.g. billyke2000s/touch-deck) for a newer version.</summary>
     public static class UpdateChecker
     {
-        public sealed record Result(bool Newer, string Latest, string Url, string Message);
+        public sealed record Result(bool Newer, string Latest, string Url, string Message, string DownloadUrl = "", string Sha256 = "", long Size = 0);
 
         public static Version Current => typeof(UpdateChecker).Assembly.GetName().Version ?? new Version(0, 0, 0);
 
@@ -28,7 +28,18 @@ namespace TouchDeck.Services
                 if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest)) return new(false, tag, url, $"Latest release is \"{tag}\"");
                 var cur = Current;
                 bool newer = latest > new Version(cur.Major, cur.Minor, Math.Max(0, cur.Build));
-                return new(newer, tag, url, newer ? $"Update available: {tag} (you have {cur.ToString(3)})" : $"You're up to date ({cur.ToString(3)})");
+                // The exe attached to the release, plus GitHub's SHA-256 digest of it when provided.
+                string dl = "", sha = ""; long size = 0;
+                if (j?["assets"] is JsonArray assets)
+                    foreach (var a in assets)
+                        if (string.Equals(a?["name"]?.GetValue<string>(), "TouchDeck.exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            dl = a!["browser_download_url"]?.GetValue<string>() ?? "";
+                            size = a["size"]?.GetValue<long>() ?? 0;
+                            var d = a["digest"]?.GetValue<string>() ?? "";
+                            if (d.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) sha = d[7..];
+                        }
+                return new(newer, tag, url, newer ? $"Update available: {tag} (you have {cur.ToString(3)})" : $"You're up to date ({cur.ToString(3)})", dl, sha, size);
             }
             catch (Exception ex) { return new(false, "", "", "Couldn't check: " + ex.Message); }
         }
