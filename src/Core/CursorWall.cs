@@ -33,21 +33,32 @@ namespace TouchDeck.Core
             public bool Contains(int x, int y) => x >= Left && x < Right && y >= Top && y < Bottom;
         }
 
-        public void Start(Rect deck)
+        /// <summary>The area the cursor may use (all screens except the deck), if that is a rectangle that doesn't
+        /// touch the deck. Null when the screens are laid out so no single rectangle works (then only the hook applies).</summary>
+        Rect? _allowed;
+        bool _useClip;
+
+        public void Start(Rect deck, bool useClip = true)
         {
             lock (_lock) { _deck = deck; _enabled = true; }
+            _useClip = useClip;
+            _allowed = AllowedRect(deck);
+            AppHost.Log(new Exception(_useClip && _allowed != null
+                ? $"Info: cursor wall using ClipCursor to {_allowed} plus a low-level hook (deck {deck})."
+                : $"Info: cursor wall using a low-level hook only (deck {deck}; clip {( _useClip ? "not possible with this screen layout" : "off for mouse-type panels")})."));
             if (_thread != null) return;
             _thread = new Thread(HookThread) { IsBackground = true, Name = "TouchDeck cursor wall" };
             _thread.Start();
             // Fallback if Windows ever drops the hook (it does after repeated timeouts) or the
             // cursor was already on the deck at start: walk it back to the nearest other screen.
-            _guard = new System.Threading.Timer(_ => Guard(), null, 1000, 500);
+            _guard = new System.Threading.Timer(_ => Guard(), null, 0, 100);
         }
 
         public void Dispose()
         {
             lock (_lock) _enabled = false;
             _guard?.Dispose(); _guard = null;
+            ReleaseClip();
             if (_threadId != 0) PostThreadMessage(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
             _thread = null;
         }
@@ -58,7 +69,19 @@ namespace TouchDeck.Core
             _proc = Callback;
             _hook = SetWindowsHookEx(WH_MOUSE_LL, _proc, GetModuleHandle(null), 0);
             if (_hook == IntPtr.Zero) { AppHost.Log(new Exception("Cursor wall: SetWindowsHookEx failed " + Marshal.GetLastWin32Error())); return; }
-            while (GetMessage(out var m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
+            // Windows 7+ silently removes a low-level hook that ever times out (e.g. while a game maxes the CPU),
+            // and there's no way to find out. So reinstall it every few seconds.
+            SetTimer(IntPtr.Zero, IntPtr.Zero, 5000, IntPtr.Zero);
+            while (GetMessage(out var m, IntPtr.Zero, 0, 0) > 0)
+            {
+                if (m.message == WM_TIMER && m.hwnd == IntPtr.Zero)
+                {
+                    var fresh = SetWindowsHookEx(WH_MOUSE_LL, _proc, GetModuleHandle(null), 0);
+                    if (fresh != IntPtr.Zero) { UnhookWindowsHookEx(_hook); _hook = fresh; }
+                    continue;
+                }
+                TranslateMessage(ref m); DispatchMessage(ref m);
+            }
             UnhookWindowsHookEx(_hook);
             _hook = IntPtr.Zero;
         }
@@ -72,9 +95,8 @@ namespace TouchDeck.Core
                     var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
                     Rect deck; bool on;
                     lock (_lock) { deck = _deck; on = _enabled; }
-                    bool injected = (info.flags & LLMHF_INJECTED) != 0;
                     bool touch = (unchecked((uint)info.dwExtraInfo.ToInt64()) & 0xFFFFFF00u) == 0xFF515700u;
-                    if (on && !injected && !touch && deck.Contains(info.pt.X, info.pt.Y) && GetCursorPos(out var prev))
+                    if (on && !touch && deck.Contains(info.pt.X, info.pt.Y) && GetCursorPos(out var prev))
                     {
                         long dx = info.pt.X - prev.X, dy = info.pt.Y - prev.Y;
                         if (dx * dx + dy * dy >= (long)TeleportPx * TeleportPx || deck.Contains(prev.X, prev.Y))
@@ -112,6 +134,7 @@ namespace TouchDeck.Core
         {
             Rect deck; bool on;
             lock (_lock) { deck = _deck; on = _enabled; }
+            if (on) KeepClip(deck);
             if (!on || !GetCursorPos(out var p) || !deck.Contains(p.X, p.Y)) return;
             // Leave touch-panel-as-mouse alone while it's in use (button held or a teleport just now).
             if (Environment.TickCount64 - _lastTeleport < 1500 || (GetAsyncKeyState(0x01) & 0x8000) != 0) return;
@@ -142,12 +165,54 @@ namespace TouchDeck.Core
             return best;
         }
 
+        static Rect? AllowedRect(Rect deck)
+        {
+            Rect? u = null;
+            foreach (var sc in System.Windows.Forms.Screen.AllScreens)
+            {
+                var b = sc.Bounds;
+                var r = new Rect(b.Left, b.Top, b.Right, b.Bottom);
+                if (r == deck) continue;
+                u = u is Rect a ? new Rect(Math.Min(a.Left, r.Left), Math.Min(a.Top, r.Top), Math.Max(a.Right, r.Right), Math.Max(a.Bottom, r.Bottom)) : r;
+            }
+            if (u is not Rect al || Overlaps(al, deck)) return null;
+            return al;
+        }
+
+        static bool Overlaps(Rect a, Rect b) => a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom;
+
+        /// <summary>ClipCursor is enforced by Windows itself (no hook timeouts), but it's shared: games set their own
+        /// clip and release it with ClipCursor(NULL), which also drops ours. So re-apply it whenever it's gone.</summary>
+        void KeepClip(Rect deck)
+        {
+            if (!_useClip || _allowed is not Rect al) return;
+            if (!GetClipCursor(out var cur)) return;
+            var c = new Rect(cur.Left, cur.Top, cur.Right, cur.Bottom);
+            if (c == al) return;
+            if (!Overlaps(c, deck)) return; // someone else (a game) has a clip that already keeps off the deck: leave it
+            // Unclipped (or a clip that includes the deck): clip to the allowed area, narrowed to theirs if they set one.
+            var n = new Rect(Math.Max(c.Left, al.Left), Math.Max(c.Top, al.Top), Math.Min(c.Right, al.Right), Math.Min(c.Bottom, al.Bottom));
+            if (n.Right <= n.Left || n.Bottom <= n.Top) n = al;
+            var r = new RECT { Left = n.Left, Top = n.Top, Right = n.Right, Bottom = n.Bottom };
+            ClipCursor(ref r);
+        }
+
+        void ReleaseClip()
+        {
+            if (_allowed is not Rect al || !GetClipCursor(out var cur)) return;
+            if (cur.Left == al.Left && cur.Top == al.Top && cur.Right == al.Right && cur.Bottom == al.Bottom) ClipCursor(IntPtr.Zero);
+        }
+
         static bool OnAnyScreen(int x, int y) => MonitorFromPoint(new POINT { X = x, Y = y }, 0 /*DEFAULTTONULL*/) != IntPtr.Zero;
 
         // ---- Win32 ----
-        const int WH_MOUSE_LL = 14, WM_MOUSEMOVE = 0x0200, WM_QUIT = 0x0012;
-        const uint LLMHF_INJECTED = 0x1;
-        delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
+        const int WH_MOUSE_LL = 14, WM_MOUSEMOVE = 0x0200, WM_QUIT = 0x0012, WM_TIMER = 0x0113;
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern bool ClipCursor(ref RECT r);
+        [DllImport("user32.dll")] static extern bool ClipCursor(IntPtr none);
+        [DllImport("user32.dll")] static extern bool GetClipCursor(out RECT r);
+        [DllImport("user32.dll")] static extern IntPtr SetTimer(IntPtr hwnd, IntPtr id, uint ms, IntPtr fn);
+                delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
         [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
         [StructLayout(LayoutKind.Sequential)] struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData, flags, time; public IntPtr dwExtraInfo; }
         [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public POINT pt; }

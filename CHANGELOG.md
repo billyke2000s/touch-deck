@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.9
+- **Cursor wall rebuilt on ClipCursor.** The low-level hook alone could be silently dropped by Windows when it times out (documented for Windows 7+, e.g. under heavy game load), letting the mouse onto the deck. The cursor is now confined with ClipCursor to the area of your other screens (enforced by Windows itself), re-applied within 100 ms whenever a game or app releases it, and never overriding a game's own clip that already keeps off the deck. The hook stays as a second layer and is reinstalled every 5 s; mouse moves injected by mouse software no longer bypass it. ClipCursor is skipped if the screen layout makes a single rectangle impossible, or if the panel is forced to mouse mode. The chosen mode is written to error.log.
+
 ## 0.5.8
 - Twitch setup text now matches Twitch's Device Code Flow docs exactly: OAuth Redirect URL `http://localhost:3000`, Client Type Public.
 

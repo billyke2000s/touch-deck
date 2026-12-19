@@ -15,7 +15,7 @@
     <RootNamespace>TouchDeck</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.5.8</Version>
+    <Version>0.5.9</Version>
     <Product>TouchDeck</Product>
     <Description>Touchscreen stream deck that never steals focus from your game</Description>
     <!-- WinForms is only used for the tray icon; avoid ambiguous type names -->

@@ -161,7 +161,8 @@ namespace TouchDeck.UI
                 if (!_preview && _screen != null && Screen.AllScreens.Length > 1)
                 {
                     var b = _screen.Bounds;
-                    _wall.Start(new CursorWall.Rect(b.Left, b.Top, b.Right, b.Bottom));
+                    // ClipCursor blocks a mouse-type panel's touches too, so only the hook is used when forced to that mode.
+                    _wall.Start(new CursorWall.Rect(b.Left, b.Top, b.Right, b.Bottom), useClip: Cfg.PanelMouse != PanelMouseMode.On);
                     _keeper.Start(new CursorWall.Rect(b.Left, b.Top, b.Right, b.Bottom)); // and keep other apps' windows off it
                 }
                 if (!_preview && Cfg.PanelMouse != PanelMouseMode.Off) { TrackCursor(); _cursorTimer.Start(); }
