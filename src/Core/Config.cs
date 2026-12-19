@@ -200,6 +200,8 @@ namespace TouchDeck.Core
         public bool Clock24h { get; set; } = true;
         public bool StartWithWindows { get; set; } = true;
         public bool RecoverTouchscreensOnStartup { get; set; } = false;
+        /// <summary>Red LIVE strip across the top of the deck (and screensaver) while OBS is streaming; grey REC while recording.</summary>
+        public bool LiveStrip { get; set; } = true;
         public bool LongPressToEdit { get; set; } = true;
         public string Accent { get; set; } = "#7C5CFF";
 

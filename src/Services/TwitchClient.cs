@@ -162,6 +162,15 @@ namespace TouchDeck.Services
 
         string Me => Cfg.TwitchUserId;
 
+        /// <summary>Current viewer count, or null if Twitch doesn't show you as live (or you're not signed in).</summary>
+        public async Task<int?> GetViewerCountAsync()
+        {
+            if (!SignedIn) return null;
+            var r = await Api(HttpMethod.Get, $"streams?user_id={Me}");
+            if (r?["data"] is not JsonArray d || d.Count == 0) return null;
+            return d[0]?["viewer_count"]?.GetValue<int>();
+        }
+
         public async Task<string> CreateClipAsync()
         {
             var r = await Api(HttpMethod.Post, $"clips?broadcaster_id={Me}");

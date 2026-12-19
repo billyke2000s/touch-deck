@@ -328,6 +328,7 @@
               <TextBlock x:Name="TouchRecoveryStatus" TextWrapping="Wrap" Foreground="{StaticResource FgMuted}" FontSize="12" Margin="0,4,0,0"/>
 
               <TextBlock Text="Look &amp; feel" Style="{StaticResource SectionTitle}"/>
+              <CheckBox x:Name="LiveStripCheck" Content="LIVE / REC strip across the top while OBS is streaming or recording" Click="Setting_Changed"/>
               <TextBlock Text="Animations" Style="{StaticResource Caption}"/>
               <ComboBox x:Name="AnimCombo" DisplayMemberPath="Text" SelectedValuePath="Value" SelectionChanged="Setting_Changed"/>
               <TextBlock Text="Accent colour" Style="{StaticResource Caption}"/>

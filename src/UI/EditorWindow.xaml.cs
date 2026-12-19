@@ -922,6 +922,7 @@ namespace TouchDeck.UI
                 Clock24Check.IsChecked = Cfg.Clock24h;
                 AutostartCheck.IsChecked = Cfg.StartWithWindows;
                 TouchRecoveryCheck.IsChecked = Cfg.RecoverTouchscreensOnStartup;
+                LiveStripCheck.IsChecked = Cfg.LiveStrip;
                 IdleCombo.SelectedValue = Cfg.IdleSeconds;
                 if (IdleCombo.SelectedIndex < 0) IdleCombo.SelectedValue = 60;
                 AmbientCombo.SelectedValue = Cfg.AmbientStyle;
@@ -992,6 +993,7 @@ namespace TouchDeck.UI
             Cfg.Clock24h = Clock24Check.IsChecked == true;
             Cfg.StartWithWindows = AutostartCheck.IsChecked == true;
             Cfg.RecoverTouchscreensOnStartup = TouchRecoveryCheck.IsChecked == true;
+            Cfg.LiveStrip = LiveStripCheck.IsChecked == true;
             if (IdleCombo.SelectedValue is int idle) Cfg.IdleSeconds = idle;
             if (AmbientCombo.SelectedValue is AmbientStyle st) Cfg.AmbientStyle = st;
             if (CycleCombo.SelectedItem is int cyc) Cfg.CycleSeconds = cyc;

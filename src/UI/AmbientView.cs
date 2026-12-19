@@ -278,8 +278,8 @@ namespace TouchDeck.UI
             _nClock = T(40, FontWeights.SemiBold, 220);
             _nClock.HorizontalAlignment = HorizontalAlignment.Right; _nClock.VerticalAlignment = VerticalAlignment.Top; _nClock.Margin = new Thickness(0, 26, 40, 0);
             _nowPlaying.Children.Add(_nClock);
-            _nStats = T(18, FontWeights.Normal, 160);
-            _nStats.HorizontalAlignment = HorizontalAlignment.Right; _nStats.VerticalAlignment = VerticalAlignment.Bottom; _nStats.Margin = new Thickness(0, 0, 40, 26);
+            _nStats = T(25, FontWeights.SemiBold, 215);
+            _nStats.HorizontalAlignment = HorizontalAlignment.Right; _nStats.VerticalAlignment = VerticalAlignment.Bottom; _nStats.Margin = new Thickness(0, 0, 40, 20);
             _nowPlaying.Children.Add(_nStats);
         }
 

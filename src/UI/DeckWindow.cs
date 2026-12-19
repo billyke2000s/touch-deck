@@ -69,6 +69,7 @@ namespace TouchDeck.UI
         readonly CursorRestoreTracker _cursorTracker = new();
         readonly CursorWall _wall = new();
         readonly WindowKeeper _keeper = new();
+        LiveStrip _live = null!;
         long _cursorRestoreUntil;
         long _lastNativeTouch = long.MinValue / 2;
 
@@ -115,6 +116,10 @@ namespace TouchDeck.UI
 
             _ambient = new AmbientView(Cfg) { Visibility = Visibility.Collapsed, Opacity = 0, IsHitTestVisible = false };
             _root.Children.Add(_ambient);
+            // LIVE / REC strip on top of everything (pages and screensaver); the pages move down to make room.
+            _live = new LiveStrip(Cfg);
+            _live.VisibilityChangedByState += UpdateDotsMargin;
+            _root.Children.Add(_live);
 
             // Twitch alert banner (above everything, even the screensaver)
             _alertIcon = new TextBlock { FontFamily = Theme.EmojiFont, FontSize = 54, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
@@ -158,6 +163,8 @@ namespace TouchDeck.UI
                 Rebuild();
                 _tick.Start();
                 _fg.Start();
+                _live.Resize(ActualHeight);
+                _live.Start();
                 // Hard wall: a real mouse can never wander onto the deck screen (only if there's another screen to stay on).
                 if (!_preview && _screen != null && Screen.AllScreens.Length > 1)
                 {
@@ -169,7 +176,11 @@ namespace TouchDeck.UI
                 if (!_preview && Cfg.PanelMouse != PanelMouseMode.Off) { TrackCursor(); _cursorTimer.Start(); }
             };
             Closed += OnClosed;
-            SizeChanged += (_, _) => UpdateDotsMargin();
+            SizeChanged += (_, _) =>
+            {
+                _live.Resize(ActualHeight);
+                UpdateDotsMargin();
+            };
 
             var r = AppHost.Runner;
             r.Message += Toast;
@@ -192,6 +203,7 @@ namespace TouchDeck.UI
         {
             _tick.Stop(); _holdTimer.Stop(); _toastTimer.Stop(); _cursorTimer.Stop(); _fg.Stop();
             _wall.Dispose();
+            _live.Stop();
             _keeper.Dispose();
             foreach (var t in _tiles) { try { t.SetActive(false); } catch { } }
             _ambient.SetActive(false);
@@ -862,7 +874,8 @@ namespace TouchDeck.UI
             double h = Math.Max(ActualHeight, 1);
             double bottom = dots ? Math.Max(14, h * 0.035) : 0;
             double pad = Math.Max(4, Math.Min(ActualWidth, ActualHeight) * 0.012);
-            _pageHost.Margin = new Thickness(pad, pad, pad, pad + bottom);
+            double top = _live != null && _live.Visibility == Visibility.Visible ? _live.Height : 0; // room for the LIVE strip
+            _pageHost.Margin = new Thickness(pad, pad + top, pad, pad + bottom);
             _dots.Margin = new Thickness(0, 0, 0, Math.Max(3, bottom * 0.25));
             double s = Math.Max(0.6, h / 360.0);
             _dots.LayoutTransform = new ScaleTransform(s, s);
