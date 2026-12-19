@@ -96,7 +96,8 @@ namespace TouchDeck.UI.Widgets
 
         public ObsPreviewWidget(int row, int col) : base(row, col) { }
 
-        protected override TimeSpan Interval => TimeSpan.FromMilliseconds(1000 / Math.Clamp(Config == null ? 4 : WidgetSchemas.GetNumber(Config, "fps", 4), 1, 10));
+        // Polls back-to-back up to this rate; a frame is skipped if the previous one is still in flight.
+        protected override TimeSpan Interval => TimeSpan.FromMilliseconds(1000 / Math.Clamp(Config == null ? 15 : WidgetSchemas.GetNumber(Config, "fps", 15), 1, 30));
 
         public override void Apply(ButtonConfig? b, AppConfig cfg)
         {
@@ -141,15 +142,16 @@ namespace TouchDeck.UI.Widgets
             var source = WidgetSchemas.Get(Config, "source");
             if (string.IsNullOrWhiteSpace(source)) source = obs.CurrentScene;
             if (string.IsNullOrWhiteSpace(source)) return;
-            int width = (int)Math.Clamp(ActualWidth * (PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1), 160, 1280);
+            // Ask for exactly the tile's pixel size (no bigger: OBS encodes and base64s every frame).
+            int width = (int)Math.Clamp(ActualWidth * (PresentationSource.FromVisual(this)?.CompositionTarget?.TransformToDevice.M11 ?? 1), 160, 960);
             var r = await obs.Request("GetSourceScreenshot", new System.Text.Json.Nodes.JsonObject
             {
-                ["sourceName"] = source, ["imageFormat"] = "jpg", ["imageWidth"] = width, ["imageCompressionQuality"] = 70,
+                ["sourceName"] = source, ["imageFormat"] = "jpg", ["imageWidth"] = width, ["imageCompressionQuality"] = 60,
             });
             var data = r?["imageData"]?.GetValue<string>();
             if (data == null) { _placeholder.Visibility = Visibility.Visible; _msg.Text = $"Can't capture \"{source}\""; return; }
-            var bytes = Convert.FromBase64String(data[(data.IndexOf(',') + 1)..]);
-            var img = DecodeImage(bytes, 0);
+            // Base64 + JPEG decode off the UI thread so the rest of the deck stays smooth.
+            var img = await Task.Run(() => DecodeImage(Convert.FromBase64String(data[(data.IndexOf(',') + 1)..]), 0));
             if (img != null) { _img.Source = img; _placeholder.Visibility = Visibility.Collapsed; }
         }
     }

@@ -185,7 +185,7 @@ namespace TouchDeck.Core
 
     public sealed class AppConfig
     {
-        public int Version { get; set; } = 6;
+        public int Version { get; set; } = 7;
         public int Rows { get; set; } = 3;
         public int Cols { get; set; } = 6;
         /// <summary>Windows device name of the touchscreen, e.g. \\.\DISPLAY2. Empty = auto-detect.</summary>
@@ -371,6 +371,14 @@ namespace TouchDeck.Core
                     mainPage.Buttons.Add(new ButtonConfig { Row = more.Row, Col = more.Col, Label = "About", Color = more.Color, Action = ActionType.None, Widget = WidgetType.About });
                 }
                 Version = 6;
+            }
+            if (Version < 7)
+            {
+                // v0.6.4 → v0.6.5: OBS preview default went from 4 to 15 updates a second; lift tiles still on the old default
+                foreach (var b in Pages.SelectMany(p => p.Buttons))
+                    if (b.Widget == WidgetType.ObsPreview && b.Props != null && b.Props.TryGetValue("fps", out var f) && f == "4")
+                        b.Props["fps"] = "15";
+                Version = 7;
             }
             foreach (var p in Pages)
             {

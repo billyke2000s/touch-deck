@@ -69,7 +69,7 @@ namespace TouchDeck.Core
                 new PropDef[]
                 {
                     new("source", "Scene / source (empty = current program scene)", PropKind.Text, ""),
-                    new("fps", "Updates per second (1 – 10)", PropKind.Number, "4"),
+                    new("fps", "Updates per second (1 – 30; higher = smoother but more work for OBS)", PropKind.Number, "15"),
                     new("status", "Show LIVE / REC / scene name", PropKind.Bool, "true"),
                 }),
 

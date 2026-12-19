@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.5
+- **Smoother OBS preview:** default 15 updates a second (was 4), up to 30. Frames are decoded off the UI thread so the rest of the deck doesn't stutter, and the request is capped at the tile's size. Tiles still on the old default of 4 are moved to 15.
+
 ## 0.6.4
 - **About tile:** the last tile on the Main page now shows your TouchDeck version and a small thank-you / credit. Tapping it does nothing. Existing setups: the default "More" key there is swapped for it (a key you customised is left alone). It's also in the widget list, and the credit line is editable.
 
