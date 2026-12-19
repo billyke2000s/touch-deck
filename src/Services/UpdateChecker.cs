@@ -18,7 +18,11 @@ namespace TouchDeck.Services
             if (repo.Split('/').Length != 2) return new(false, "", "", "Use the form owner/repo");
             try
             {
-                var j = JsonNode.Parse(await Net.Http.GetStringAsync($"https://api.github.com/repos/{repo}/releases/latest"));
+                using var resp = await Net.Http.GetAsync($"https://api.github.com/repos/{repo}/releases/latest");
+                if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+                    return new(false, "", $"https://github.com/{repo}/releases", $"No releases published on {repo} yet ({Current.ToString(3)} installed)");
+                resp.EnsureSuccessStatusCode();
+                var j = JsonNode.Parse(await resp.Content.ReadAsStringAsync());
                 var tag = j?["tag_name"]?.GetValue<string>() ?? "";
                 var url = j?["html_url"]?.GetValue<string>() ?? $"https://github.com/{repo}/releases";
                 if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest)) return new(false, tag, url, $"Latest release is \"{tag}\"");

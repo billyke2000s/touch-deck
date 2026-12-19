@@ -30,3 +30,24 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: publish/TouchDeck.exe
+      - name: Publish release when the version goes up (pushes to main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = ([xml](Get-Content src/TouchDeck.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $tag = "v$ver"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Host "$tag already released"; exit 0 }
+          # Release notes = this version's CHANGELOG section
+          $lines = Get-Content CHANGELOG.md
+          $start = [Array]::IndexOf($lines, "## $ver")
+          $notes = "TouchDeck $ver"
+          if ($start -ge 0) {
+            $end = $start + 1
+            while ($end -lt $lines.Count -and -not $lines[$end].StartsWith("## ")) { $end++ }
+            $notes = ($lines[($start + 1)..($end - 1)] -join "`n").Trim()
+          }
+          Set-Content -Path notes.md -Value $notes -Encoding utf8
+          gh release create $tag publish/TouchDeck.exe --target $env:GITHUB_SHA --title "TouchDeck $ver" --notes-file notes.md
