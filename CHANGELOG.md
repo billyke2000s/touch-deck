@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.3
+- Page dots only count pages that have something on them (empty pages are skipped when swiping), and the current page's name shows next to the dots.
+
 ## 0.6.2
 - Twitch setup text: use `https://localhost` as the OAuth Redirect URL. Twitch's console now rejects http redirect URLs ("Redirect URIs must use HTTPS protocol"), even though its docs still show http://localhost:3000. The value is never used by TouchDeck.
 

@@ -626,8 +626,15 @@ namespace TouchDeck.UI
 
         // ---------------------------------------------------------------- pages & navigation
         static bool IsFolder(int i) => i >= 0 && i < Cfg.Pages.Count && Cfg.Pages[i].IsFolder;
-        static List<int> SwipeTargets() => Enumerable.Range(0, Cfg.Pages.Count).Where(i => !Cfg.Pages[i].IsFolder).ToList();
-        static int FirstMainPage() { var l = SwipeTargets(); return l.Count > 0 ? l[0] : 0; }
+        /// <summary>Pages you can swipe to (and that get a dot): not folders, and not empty — an empty page is
+        /// skipped unless you're on it. Falls back to every non-folder page if all are empty.</summary>
+        List<int> SwipeTargets()
+        {
+            var all = Enumerable.Range(0, Cfg.Pages.Count).Where(i => !Cfg.Pages[i].IsFolder).ToList();
+            var used = all.Where(i => Cfg.Pages[i].Buttons.Count > 0 || i == _page).ToList();
+            return used.Count > 0 ? used : all;
+        }
+        int FirstMainPage() { var l = SwipeTargets(); return l.Count > 0 ? l[0] : 0; }
 
         public void Rebuild()
         {
@@ -823,6 +830,11 @@ namespace TouchDeck.UI
             else
             {
                 _dots.Visibility = list.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+                _dots.Children.Add(new TextBlock
+                {
+                    Text = Cfg.Pages[_page].Name, FontFamily = Theme.UiFont, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = Theme.Brush(Color.FromArgb(170, 255, 255, 255)), Margin = new Thickness(0, 0, 8, 0),
+                });
                 foreach (var i in list)
                 {
                     _dots.Children.Add(new Border
