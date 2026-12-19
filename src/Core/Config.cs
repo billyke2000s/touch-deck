@@ -74,7 +74,7 @@ namespace TouchDeck.Core
 
     public enum PressSound { Off, Click, Custom }
 
-    /// <summary>For touch panels that act like a mouse: put the cursor back after a touch.</summary>
+    /// <summary>Protect the desktop cursor during native touch and mouse-emulating touch panel input.</summary>
     public enum PanelMouseMode { Auto, Off, On }
 
     public enum AnimationLevel { Full, Reduced, Off }

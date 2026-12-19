@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+- System tray: one Restart deck command repairs HID touchscreens and re-detects the display. Added Check for updates (opens the release download page when newer).
+- Cursor protection now covers native touch and delayed mouse promotion, as well as mouse-emulating panels. Normal mouse travel onto the deck is distinguished from rapid jumps.
+
 ## 0.5.1
 - Optional touchscreen recovery on startup and manual repair in Settings / system tray. Discovers connected standard HID touchscreens by their HID usage, without vendor-specific IDs; requires administrator approval.
 

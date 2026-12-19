@@ -66,7 +66,7 @@ Everything below needs Windows and hasn't been run yet. Note what fails and incl
 
 1. Go to Settings → System → About → "Pen and touch".
    - "Touch support" means good.
-   - "No pen or touch input" means the panel is acting as a mouse. Check that the "put my cursor back" fallback works (Settings → "If the panel acts like a mouse").
+   - "No pen or touch input" means the panel is acting as a mouse. Check that the "put my cursor back" fallback works (Settings → "Keep mouse cursor on its original monitor").
 2. Run **Calibrate the screen… → Setup** so touches map to the small screen.
 3. With Notepad focused on the main screen, tap deck keys:
    - [ ] Notepad stays focused
@@ -74,6 +74,9 @@ Everything below needs Windows and hasn't been run yet. Note what fails and incl
    - [ ] Hotkeys type into Notepad
 4. In a game in borderless windowed mode, repeat. Then try exclusive fullscreen.
 5. Check swiping, folders and Back, long-press to edit, mixer sliders, the seek bar, swipe-for-volume, and waking from the screensaver.
+
+6. Verify cursor protection in Auto mode with the pointer on each other monitor, including a display left of the primary. Tap rapidly, swipe, hold a key, and drag a slider. Check that a real mouse can still cross onto the deck and click normally. Repeat after recovery and monitor hotplug.
+7. From the tray, use Restart deck (repair touch + re-detect screen), approve Windows elevation, and confirm the deck returns to its intended screen. Use Check for updates and verify the release status or download prompt.
 
 ## Things to report
 - Anything wrong, too small or too large on the 6" screen (screenshots help)

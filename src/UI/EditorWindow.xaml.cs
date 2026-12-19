@@ -135,8 +135,8 @@ namespace TouchDeck.UI
             CycleCombo.ItemsSource = new List<int> { 10, 15, 20, 30, 60, 120, 300 };
             PanelMouseCombo.ItemsSource = new[]
             {
-                new Opt(PanelMouseMode.Auto, "Detect it and put my cursor back (recommended)"),
-                new Opt(PanelMouseMode.On, "Always put my cursor back after a touch"),
+                new Opt(PanelMouseMode.Auto, "Protect the cursor during touch (recommended)"),
+                new Opt(PanelMouseMode.On, "Always restore cursor after deck input"),
                 new Opt(PanelMouseMode.Off, "Do nothing"),
             };
             BackgroundCombo.ItemsSource = new[]
@@ -1014,7 +1014,7 @@ namespace TouchDeck.UI
         {
             TouchRecoveryButton.IsEnabled = false;
             TouchRecoveryStatus.Text = "Waiting for Windows touchscreen recovery...";
-            try { TouchRecoveryStatus.Text = await TouchscreenRecovery.RestartAsync(); }
+            try { TouchRecoveryStatus.Text = await AppHost.RestartDeckAndTouchscreensAsync(); }
             finally { TouchRecoveryButton.IsEnabled = true; }
         }
 

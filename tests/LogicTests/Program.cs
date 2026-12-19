@@ -11,6 +11,22 @@ using TouchDeck.Services;
 int fails = 0;
 void Check(bool ok, string what) { Console.WriteLine((ok ? "PASS " : "FAIL ") + what); if (!ok) fails++; }
 
+// ---- cursor recovery policy ----
+var cursor = new CursorRestoreTracker();
+Check(!cursor.CanProtect(PanelMouseMode.Auto, true, 0), "cursor protection needs a saved position on another monitor");
+cursor.Observe(new CursorPoint(-1200, 50), false, 10);
+Check(cursor.CanProtect(PanelMouseMode.Auto, true, 11), "native touch protects cursor before Windows moves it");
+cursor.Observe(new CursorPoint(100, 100), true, 20);
+Check(cursor.CanProtect(PanelMouseMode.Auto, true, 22), "native touch protects cursor after Windows moves it");
+Check(cursor.CanProtect(PanelMouseMode.Auto, false, 40), "mouse-emulating touch handles jumps observed before click");
+Check(cursor.LastOutside == new CursorPoint(-1200, 50), "on-deck samples do not overwrite previous monitor position");
+Check(!cursor.CanProtect(PanelMouseMode.Auto, false, 500), "normal mouse hover does not trigger auto repair");
+Check(!cursor.CanProtect(PanelMouseMode.Off, true, 30), "cursor protection can be disabled");
+cursor.Observe(new CursorPoint(-1, 70), false, 600);
+cursor.Observe(new CursorPoint(2, 70), true, 610);
+Check(!cursor.CanProtect(PanelMouseMode.Auto, false, 615), "ordinary mouse crossing display boundary does not restore");
+Check(cursor.CanProtect(PanelMouseMode.On, false, 800), "always mode restores regardless of jump size");
+
 // ---- config, migration, layout ----
 var cfg = new AppConfig(); cfg.Normalize();
 Check(cfg.Pages.Count == 6 && cfg.Version == 5, "fresh config has 6 default pages, version 5");

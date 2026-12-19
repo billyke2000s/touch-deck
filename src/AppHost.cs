@@ -27,6 +27,21 @@ namespace TouchDeck
         public static EditorWindow? Editor { get; private set; }
 
         static DispatcherTimer? _saveTimer, _rebuildTimer;
+        static bool _recoveringDeck;
+
+        /// <summary>Repair the HID touch devices first, then recreate the deck even if Windows declines repair.</summary>
+        public static async System.Threading.Tasks.Task<string> RestartDeckAndTouchscreensAsync()
+        {
+            if (_recoveringDeck) return "Deck recovery is already running.";
+            _recoveringDeck = true;
+            try
+            {
+                var result = await TouchscreenRecovery.RestartAsync();
+                RecreateDeck();
+                return result + " Deck screen re-detected.";
+            }
+            finally { _recoveringDeck = false; }
+        }
 
         public static void Init(AppConfig cfg)
         {

@@ -6,7 +6,7 @@ A touchscreen command centre for Windows: stream-deck keys, live widgets and an 
 
 ## Touchscreen stops responding after reboot?
 
-In **Settings > Touchscreen recovery**, enable **Restart touchscreens when TouchDeck starts**. If Start TouchDeck with Windows is enabled, repair runs shortly after Windows login. Approve the Windows administrator prompt. You can also use **Restart touchscreens now (admin)** in Settings or the tray menu. The repair targets only present standard HID touchscreen collections, not USB hubs, keyboards, mice or display calibration. Some hardware faults or vendor-specific non-HID panels may still require physically reconnecting the USB cable.
+In **Settings > Touchscreen recovery**, enable **Restart touchscreens when TouchDeck starts**. If Start TouchDeck with Windows is enabled, repair runs shortly after Windows login. Approve the Windows administrator prompt. You can also use **Restart deck and touchscreens (admin)** in Settings or **Restart deck (repair touch + re-detect screen)** in the tray menu. The tray also has **Check for updates**. The repair targets only present standard HID touchscreen collections, not USB hubs, keyboards, mice or display calibration. Some hardware faults or vendor-specific non-HID panels may still require physically reconnecting the USB cable.
 
 ## What's in it
 
@@ -109,8 +109,8 @@ screensaver
 ## How "no focus / no mouse" works
 
 1. The deck window has `WS_EX_NOACTIVATE` and answers `WM_MOUSEACTIVATE` / `WM_POINTERACTIVATE` with "don't activate". Touching it never makes it the active window.
-2. Touches arrive as `WM_POINTER` messages. TouchDeck handles them and never passes them to `DefWindowProc`, which is what would turn them into mouse movement, so the cursor stays put.
-3. **If the panel acts like a mouse** (no touch support in Windows), Windows moves the cursor anyway. TouchDeck notices the cursor "teleporting" onto the deck and puts it back where it was after each touch. Limitations of this mode:
+2. Touches arrive as `WM_POINTER` messages. TouchDeck handles them and never passes them to `DefWindowProc`, to avoid mouse promotion. If Windows or a driver moves the cursor anyway, the last position outside the deck is restored during native touches and for a short period after release.
+3. **If the panel acts like a mouse** (no touch support in Windows), Windows moves the cursor anyway. TouchDeck detects touch-promoted mouse input or a rapid cursor jump and restores the last position on another monitor after release. If a particular panel is not detected in Auto mode, choose Always restore cursor after deck input. Limitations of this mode:
    - The game still sees a mouse click.
    - If the game locks the cursor to its window, touches may land in the game.
 

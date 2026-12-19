@@ -153,6 +153,8 @@ namespace TouchDeck.Core
 
         [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
         [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] public static extern IntPtr GetMessageExtraInfo();
+        public static bool IsTouchPromotedMouseMessage() => (unchecked((uint)GetMessageExtraInfo().ToInt64()) & 0xFFFFFF80u) == 0xFF515780u;
 
     }
 }

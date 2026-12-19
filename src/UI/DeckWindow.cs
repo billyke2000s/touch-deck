@@ -22,10 +22,8 @@ namespace TouchDeck.UI
     ///  • WS_EX_NOACTIVATE + answering WM_MOUSEACTIVATE / WM_POINTERACTIVATE with "no activate"
     ///    means touching it never takes focus away from the game.
     ///  • Touches arrive as WM_POINTER messages. We handle them ourselves and never pass them to
-    ///    DefWindowProc, which is the function that would turn them into mouse moves/clicks —
-    ///    so the cursor doesn't jump to the touchscreen.
-    ///  • If the panel turns out to be a "mouse" (no WM_POINTER), we notice the cursor "teleporting"
-    ///    onto the deck and put it back where it was after each touch.
+    ///    DefWindowProc to avoid mouse promotion. We also protect the last position on another monitor
+    ///    during native touch and repair late mouse promotion; mouse-emulating panels restore on release.
     /// </summary>
     public sealed class DeckWindow : Window
     {
@@ -48,7 +46,7 @@ namespace TouchDeck.UI
         readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(1) };
         readonly DispatcherTimer _holdTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
         readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(2.6) };
-        readonly DispatcherTimer _cursorTimer = new() { Interval = TimeSpan.FromMilliseconds(40) };
+        readonly DispatcherTimer _cursorTimer = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
         readonly Dictionary<uint, TouchState> _touches = new();
         readonly Stack<int> _history = new();
         readonly ForegroundWatcher _fg = new();
@@ -67,11 +65,10 @@ namespace TouchDeck.UI
         int? _pageBeforeAuto;
         bool _autoFromGame;
 
-        // mouse-type panel fallback
-        bool _lastTrackOnDeck;
-        Native.POINT _savedCursor;
-        bool _haveSavedCursor;
-        bool _panelIsMouseNoticeShown;
+        // Track the cursor independently of pointer/mouse message order.
+        readonly CursorRestoreTracker _cursorTracker = new();
+        long _cursorRestoreUntil;
+        long _lastNativeTouch = long.MinValue / 2;
 
         sealed class TouchState
         {
@@ -158,7 +155,7 @@ namespace TouchDeck.UI
                 Rebuild();
                 _tick.Start();
                 _fg.Start();
-                if (!_preview && Cfg.PanelMouse != PanelMouseMode.Off) _cursorTimer.Start();
+                if (!_preview && Cfg.PanelMouse != PanelMouseMode.Off) { TrackCursor(); _cursorTimer.Start(); }
             };
             Closed += OnClosed;
             SizeChanged += (_, _) => UpdateDotsMargin();
@@ -298,12 +295,25 @@ namespace TouchDeck.UI
                     var p = PointFromScreen(new Point(Native.GetXLParam(lParam), Native.GetYLParam(lParam)));
                     try
                     {
-                        if (msg == Native.WM_POINTERDOWN) OnDown(id, p);
-                        else if (msg == Native.WM_POINTERUPDATE) OnMove(id, p);
-                        else OnUp(id, p);
+                        _lastNativeTouch = Environment.TickCount64;
+                        if (msg == Native.WM_POINTERDOWN)
+                        {
+                            TrackCursor();
+                            bool protect = ShouldProtectCursor(knownTouch: true);
+                            OnDown(id, p);
+                            if (_touches.TryGetValue(id, out var touch)) touch.RestoreCursor = protect;
+                            TrackCursor();
+                        }
+                        else if (msg == Native.WM_POINTERUPDATE) { OnMove(id, p); TrackCursor(); }
+                        else
+                        {
+                            bool protect = _touches.TryGetValue(id, out var touch) && touch.RestoreCursor;
+                            OnUp(id, p);
+                            if (protect) FinishCursorProtection();
+                        }
                     }
                     catch (Exception ex) { AppHost.Log(ex); }
-                    handled = true; // NOT passing to DefWindowProc = no mouse emulation, cursor stays put
+                    handled = true; // Avoid mouse promotion; cursor repair also covers drivers that already moved it.
                     return IntPtr.Zero;
                 }
                 case Native.WM_POINTERWHEEL:
@@ -318,37 +328,43 @@ namespace TouchDeck.UI
                 case Native.WM_POINTERCAPTURECHANGED:
                 {
                     uint id = Native.GetPointerId(wParam);
-                    if (_touches.Remove(id, out var t)) { t.Tile?.PressCancel(); if (t.TileDrag && t.Moved) t.Tile?.DragEnd(t.Last); }
-                    break;
-                }
-
-                // Mouse (or a touch panel that pretends to be a mouse)
-                case Native.WM_LBUTTONDOWN:
-                {
-                    var p = ClientToDip(lParam);
-                    OnDown(MouseId, p);
-                    if (_touches.TryGetValue(MouseId, out var t) && IsPanelMouseClick())
+                    if (_touches.Remove(id, out var t))
                     {
-                        t.RestoreCursor = true;
-                        if (!_panelIsMouseNoticeShown && Cfg.PanelMouse == PanelMouseMode.Auto)
-                        {
-                            _panelIsMouseNoticeShown = true;
-                            AppHost.Log(new Exception("Info: touch panel reports itself as a mouse; using cursor-restore mode."));
-                        }
+                        t.Tile?.PressCancel();
+                        if (t.TileDrag && t.Moved) t.Tile?.DragEnd(t.Last);
+                        if (t.RestoreCursor) FinishCursorProtection();
                     }
                     break;
                 }
-                case Native.WM_MOUSEMOVE: if (_touches.ContainsKey(MouseId)) OnMove(MouseId, ClientToDip(lParam)); break;
+
+                // Mouse (or a touch panel that pretends to be a mouse).
+                case Native.WM_LBUTTONDOWN:
+                {
+                    bool promotedTouch = Native.IsTouchPromotedMouseMessage();
+                    if (promotedTouch && HasRecentNativeTouch()) { handled = true; return IntPtr.Zero; }
+                    TrackCursor();
+                    bool protect = ShouldProtectCursor(promotedTouch);
+                    OnDown(MouseId, ClientToDip(lParam));
+                    if (_touches.TryGetValue(MouseId, out var t)) t.RestoreCursor = protect;
+                    break;
+                }
+                case Native.WM_MOUSEMOVE:
+                    if (Native.IsTouchPromotedMouseMessage() && HasRecentNativeTouch()) { handled = true; return IntPtr.Zero; }
+                    if (_touches.ContainsKey(MouseId)) OnMove(MouseId, ClientToDip(lParam));
+                    break;
                 case Native.WM_LBUTTONUP:
+                    if (Native.IsTouchPromotedMouseMessage() && HasRecentNativeTouch() && !_touches.ContainsKey(MouseId))
+                    { handled = true; return IntPtr.Zero; }
                     if (_touches.TryGetValue(MouseId, out var up))
                     {
                         bool restore = up.RestoreCursor;
                         OnUp(MouseId, ClientToDip(lParam));
-                        if (restore) RestoreCursorSoon();
+                        if (restore) FinishCursorProtection();
                     }
                     break;
                 case Native.WM_RBUTTONUP:
                 {
+                    if (Native.IsTouchPromotedMouseMessage() && HasRecentNativeTouch()) { handled = true; return IntPtr.Zero; }
                     var v = TileAt(ClientToDip(lParam));
                     if (v != null) AppHost.OpenEditor(_page, v.Row, v.Col);
                     break;
@@ -357,27 +373,35 @@ namespace TouchDeck.UI
             return IntPtr.Zero;
         }
 
-        /// <summary>A click on the deck from a touch panel in "mouse mode" teleports the cursor here: a moment ago
-        /// it was on another screen. A real mouse has to travel onto the deck (and hover) before clicking.</summary>
-        bool IsPanelMouseClick() => !_preview && (Cfg.PanelMouse == PanelMouseMode.On
-            || (Cfg.PanelMouse == PanelMouseMode.Auto && _haveSavedCursor && !_lastTrackOnDeck));
+        bool HasRecentNativeTouch() => _touches.Keys.Any(id => id != MouseId)
+            || Environment.TickCount64 - _lastNativeTouch <= CursorRestoreTracker.RepairTailMs;
+
+        bool ShouldProtectCursor(bool knownTouch) => !_preview &&
+            _cursorTracker.CanProtect(Cfg.PanelMouse, knownTouch, Environment.TickCount64);
 
         void TrackCursor()
         {
-            if (_screen == null || !Native.GetCursorPos(out var p)) return;
+            if (_preview || _screen == null || Cfg.PanelMouse == PanelMouseMode.Off || !Native.GetCursorPos(out var p)) return;
             var b = _screen.Bounds;
-            bool onDeck = p.X >= b.Left && p.X < b.Right && p.Y >= b.Top && p.Y < b.Bottom;
-            _lastTrackOnDeck = onDeck;
-            if (!onDeck) { _savedCursor = p; _haveSavedCursor = true; }
+            bool onDeck = b.Contains(p.X, p.Y);
+            long now = Environment.TickCount64;
+            _cursorTracker.Observe(new CursorPoint(p.X, p.Y), onDeck, now);
+            // Native touch works without the mouse position, so restore even during gestures. A mouse-only
+            // panel needs its cursor until release, or dragging/clicking would be broken.
+            bool activeNativeTouch = _touches.Any(pair => pair.Key != MouseId && pair.Value.RestoreCursor);
+            bool activeMouseGesture = _touches.TryGetValue(MouseId, out var mouse) && !mouse.EditOpened;
+            if (onDeck && !activeMouseGesture && (activeNativeTouch || now < _cursorRestoreUntil)
+                && _cursorTracker.LastOutside is CursorPoint target)
+            {
+                Native.SetCursorPos(target.X, target.Y);
+            }
         }
 
-        void RestoreCursorSoon()
+        void FinishCursorProtection()
         {
-            if (!_haveSavedCursor) return;
-            var target = _savedCursor;
-            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
-            t.Tick += (_, _) => { t.Stop(); Native.SetCursorPos(target.X, target.Y); };
-            t.Start();
+            // Repair immediately, and catch late driver/Windows mouse promotion for a short bounded period.
+            _cursorRestoreUntil = Environment.TickCount64 + CursorRestoreTracker.RepairTailMs;
+            TrackCursor();
         }
 
         Point ClientToDip(IntPtr lParam)
@@ -521,7 +545,8 @@ namespace TouchDeck.UI
                 }
                 t.Consumed = true;
                 t.Tile.LongPressFlash();
-                if (t.RestoreCursor) RestoreCursorSoon();
+                t.EditOpened = true;
+                if (t.RestoreCursor) FinishCursorProtection();
                 var anchor = t.Tile.Config;
                 AppHost.OpenEditor(_page, anchor?.Row ?? t.Tile.Row, anchor?.Col ?? t.Tile.Col);
             }

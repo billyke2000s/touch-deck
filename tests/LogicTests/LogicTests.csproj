@@ -3,6 +3,7 @@
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>disable</ImplicitUsings><NoWarn>CA1416</NoWarn></PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Core/Config.cs" />
+    <Compile Include="../../src/Core/CursorRestoreTracker.cs" />
     <Compile Include="../../src/Core/WidgetSchemas.cs" />
     <Compile Include="../../src/Core/SceneSets.cs" />
     <Compile Include="../../src/Core/KeyStates.cs" />

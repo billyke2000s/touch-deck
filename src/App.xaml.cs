@@ -74,7 +74,7 @@ namespace TouchDeck
             // Give the plug-and-play stack a few seconds to enumerate devices after login.
             await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(5));
             if (!AppHost.Config.RecoverTouchscreensOnStartup) return;
-            ShowBalloon("Touchscreen recovery", await TouchscreenRecovery.RestartAsync());
+            ShowBalloon("Touchscreen recovery", await AppHost.RestartDeckAndTouchscreensAsync());
         }
 
         async System.Threading.Tasks.Task CheckForUpdate()
@@ -82,6 +82,24 @@ namespace TouchDeck
             if (string.IsNullOrWhiteSpace(AppHost.Config.UpdateRepo)) return;
             var r = await Services.UpdateChecker.CheckAsync(AppHost.Config.UpdateRepo);
             if (r.Newer) ShowBalloon("TouchDeck update available", r.Message + " — open Settings → Updates.");
+        }
+
+        async System.Threading.Tasks.Task CheckForUpdateFromTray()
+        {
+            var repo = AppHost.Config.UpdateRepo;
+            if (string.IsNullOrWhiteSpace(repo))
+            {
+                ShowBalloon("TouchDeck updates", "Update checks are disabled in Settings.");
+                return;
+            }
+            ShowBalloon("TouchDeck updates", "Checking for updates...");
+            var result = await Services.UpdateChecker.CheckAsync(repo);
+            if (!result.Newer) { ShowBalloon("TouchDeck updates", result.Message); return; }
+            if (MessageBox.Show(result.Message + "\n\nOpen the release page to download the update?", "TouchDeck update", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+            {
+                try { Process.Start(new ProcessStartInfo(result.Url) { UseShellExecute = true }); }
+                catch (Exception ex) { AppHost.Log(ex); ShowBalloon("TouchDeck updates", "Couldn't open the release page."); }
+            }
         }
 
         void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(() =>
@@ -103,9 +121,15 @@ namespace TouchDeck
             var menu = new WinForms.ContextMenuStrip();
             menu.Items.Add("Edit keys…", null, (_, _) => Dispatcher.Invoke(() => AppHost.OpenEditor()));
             menu.Items.Add("Settings…", null, (_, _) => Dispatcher.Invoke(() => AppHost.OpenEditor(settings: true)));
-            menu.Items.Add("Restart deck (re-detect screen)", null, (_, _) => Dispatcher.Invoke(AppHost.RecreateDeck));
-            menu.Items.Add("Restart touchscreens now (admin)", null, async (_, _) =>
-                ShowBalloon("Touchscreen recovery", await TouchscreenRecovery.RestartAsync()));
+            menu.Items.Add("Restart deck (repair touch + re-detect screen)", null, async (_, _) =>
+                ShowBalloon("TouchDeck restart", await AppHost.RestartDeckAndTouchscreensAsync()));
+            var updateItem = menu.Items.Add("Check for updates", null, null);
+            updateItem.Click += async (_, _) =>
+            {
+                updateItem.Enabled = false;
+                try { await CheckForUpdateFromTray(); }
+                finally { updateItem.Enabled = true; }
+            };
             menu.Items.Add(new WinForms.ToolStripSeparator());
             menu.Items.Add("Open settings folder", null, (_, _) =>
             {
