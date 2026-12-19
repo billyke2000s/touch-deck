@@ -52,7 +52,7 @@ namespace TouchDeck.Services
                         var url = b.Value.Trim();
                         if (url.Length == 0) break;
                         if (!url.Contains("://")) url = "https://" + url;
-                        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                        Core.Launcher.Open(url, "", null);
                         break;
 
                     case ActionType.Media:
@@ -147,14 +147,14 @@ namespace TouchDeck.Services
         {
             path = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
             if (path.Length == 0) return;
-            var psi = new ProcessStartInfo(path, args ?? "") { UseShellExecute = true };
+            string? workDir = null;
             try
             {
                 var dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) psi.WorkingDirectory = dir;
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) workDir = dir;
             }
             catch { }
-            Process.Start(psi);
+            Core.Launcher.Open(path, args ?? "", workDir);
         }
     }
 }

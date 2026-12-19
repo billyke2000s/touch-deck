@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.5
+- Apps, files and links launched from the deck open on the screen your mouse is on, not the deck (ShellExecuteEx monitor hint). Apps that remember their own window position still reopen where they were.
+
 ## 0.5.4
 - **Deck locks on to the touchscreen.** On Auto-detect, TouchDeck asks Windows which monitor the HID touchscreen is mapped to and puts the deck there; it only falls back to guessing by screen shape if no touchscreen is found. Plugging the touchscreen's USB in later moves the deck automatically.
 - Settings and the setup wizard show how the deck screen was chosen, and warn (with the fix) if Windows has linked the touchscreen to the main screen.
