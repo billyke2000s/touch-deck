@@ -45,7 +45,32 @@ namespace TouchDeck.UI.Widgets
             Rebuild();
         }
 
-        string Mode => Config == null ? "roles" : WidgetSchemas.Get(Config, "mode");
+        string Mode => Config == null ? "all" : WidgetSchemas.Get(Config, "mode");
+
+        // ---- per-scene icons (hold a scene to pick one) ----
+        /// <summary>Icons that suit stream scenes (Segoe Fluent / MDL2 glyph codes).</summary>
+        static readonly string[] PickerGlyphs =
+        {
+            "E7FC", "E720", "E714", "E722", "E8BD", "E716", "E77B", "E916",
+            "E823", "E708", "E734", "EB51", "E8D6", "E768", "E769", "E71A",
+            "E7E8", "E80F", "E7F4", "E945", "E706", "E909", "E946", "E7BA",
+            "E8A9", "E7C8", "E767", "E74F", "E790", "E8B9", "E895", "E713",
+        };
+        string? _picking; // scene/role currently choosing an icon for
+
+        static string IconKey(string region) => "icon:" + region;
+        string? IconFor(string region) => Config?.Props != null && Config.Props.TryGetValue(IconKey(region), out var g) && g.Length > 0 ? g : null;
+
+        public override bool HandlesLongPress => true;
+
+        public override bool LongPress(Point local)
+        {
+            var r = RegionAt(local);
+            if (r == null || !(r.StartsWith("scene:") || r.StartsWith("role:"))) return false; // elsewhere: normal edit behaviour
+            _picking = r;
+            Rebuild();
+            return true;
+        }
 
         List<string> VisibleScenes()
         {
@@ -55,7 +80,7 @@ namespace TouchDeck.UI.Widgets
             return obs.SceneNames.Where(s => !hide.Contains(s) && !(helpers && (s.TrimStart().StartsWith("[") || s.Contains("nested", StringComparison.OrdinalIgnoreCase)))).ToList();
         }
 
-        string Signature() => Mode + "|" + AppHost.Obs.Connected + "|" + Cfg.ActiveSceneSet + "|" + string.Join(",", Cfg.SceneSets.Select(s => s.Name)) + "|" +
+        string Signature() => Mode + "|" + _picking + "|" + string.Join(",", (Config?.Props ?? new()).Where(kv => kv.Key.StartsWith("icon:")).Select(kv => kv.Key + kv.Value)) + "|" + AppHost.Obs.Connected + "|" + Cfg.ActiveSceneSet + "|" + string.Join(",", Cfg.SceneSets.Select(s => s.Name)) + "|" +
                               string.Join(",", Cfg.SceneRoles) + "|" + string.Join(",", AppHost.Obs.SceneNames) + "|" +
                               string.Join(";", Cfg.SceneSets.SelectMany(s => s.Scenes.Select(kv => kv.Key + "=" + kv.Value)));
 
@@ -78,6 +103,8 @@ namespace TouchDeck.UI.Widgets
                 _root.Children.Add(t);
                 return;
             }
+
+            if (_picking != null) { BuildPicker(pad); return; }
 
             var body = new Grid { Margin = new Thickness(pad) };
             if (showSets)
@@ -135,6 +162,14 @@ namespace TouchDeck.UI.Widgets
             foreach (var (title, sub, region, scene, color, missing) in items)
             {
                 var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                if (IconFor(region) is string glyph && int.TryParse(glyph, System.Globalization.NumberStyles.HexNumber, null, out int code))
+                {
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = char.ConvertFromUtf32(code), FontFamily = Theme.IconFont, FontSize = Math.Clamp(Math.Min(cellH * 0.34, cellW * 0.3), 16, 64),
+                        Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 4),
+                    });
+                }
                 var t1 = Text(fs, FontWeights.Bold); t1.Text = title; t1.HorizontalAlignment = HorizontalAlignment.Center; t1.TextAlignment = TextAlignment.Center;
                 sp.Children.Add(t1);
                 if (sub.Length > 0 && cellH > 70)
@@ -155,6 +190,50 @@ namespace TouchDeck.UI.Widgets
             Highlight();
         }
 
+        void BuildPicker(double pad)
+        {
+            string name = _picking!.Substring(_picking.IndexOf(':') + 1);
+            var dock = new DockPanel { Margin = new Thickness(pad) };
+            var head = new DockPanel { Margin = new Thickness(4, 0, 4, 8) };
+            DockPanel.SetDock(head, Dock.Top);
+            var title = Text(Math.Min(_H * 0.09, 26), FontWeights.SemiBold, 220); title.Text = $"Icon for \"{name}\""; title.VerticalAlignment = VerticalAlignment.Center;
+            Border Btn(string text, string region, Color c) => new()
+            {
+                Tag = "region:" + region, CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 6, 18, 6), Margin = new Thickness(8, 0, 0, 0),
+                Background = Theme.Brush(c), Child = new TextBlock { Text = text, FontFamily = Theme.UiFont, FontSize = Math.Min(_H * 0.08, 22), Foreground = Brushes.White },
+            };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            buttons.Children.Add(Btn("No icon", "pick:none", Color.FromArgb(60, 255, 255, 255)));
+            buttons.Children.Add(Btn("Cancel", "cancel", Color.FromArgb(60, 255, 255, 255)));
+            DockPanel.SetDock(buttons, Dock.Right);
+            head.Children.Add(buttons); head.Children.Add(title);
+            dock.Children.Add(head);
+
+            double areaW = _W - pad * 2, areaH = _H - pad * 2 - Math.Min(_H * 0.09, 26) * 2.2;
+            int n = PickerGlyphs.Length;
+            int cols = Math.Clamp((int)Math.Round(Math.Sqrt(n * areaW / Math.Max(1, areaH))), 4, n);
+            int rows = (int)Math.Ceiling(n / (double)cols);
+            double cell = Math.Min(areaW / cols, areaH / rows);
+            var grid = new UniformGrid { Columns = cols, Rows = rows, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var current = IconFor(_picking);
+            foreach (var g in PickerGlyphs)
+            {
+                bool sel = g.Equals(current, StringComparison.OrdinalIgnoreCase);
+                grid.Children.Add(new Border
+                {
+                    Tag = "region:pick:" + g, Width = cell - 6, Height = cell - 6, Margin = new Thickness(3), CornerRadius = new CornerRadius(cell * 0.18),
+                    Background = Theme.Brush(sel ? Theme.Accent(Cfg) : Color.FromArgb(35, 255, 255, 255)),
+                    Child = new TextBlock
+                    {
+                        Text = char.ConvertFromUtf32(int.Parse(g, System.Globalization.NumberStyles.HexNumber)), FontFamily = Theme.IconFont, FontSize = cell * 0.46,
+                        Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+                    },
+                });
+            }
+            dock.Children.Add(grid);
+            _root.Children.Add(dock);
+        }
+
         void Highlight()
         {
             var current = AppHost.Obs.CurrentScene;
@@ -171,12 +250,23 @@ namespace TouchDeck.UI.Widgets
         {
             if (Config == null) return;
             if (Signature() != _signature) Rebuild();
-            else Highlight();
+            else if (_picking == null) Highlight();
         }
 
         public override bool Tap(Point local)
         {
             var r = RegionAt(local);
+            if (_picking != null)
+            {
+                if (r != null && r.StartsWith("pick:") && Config != null)
+                {
+                    var g = r[5..];
+                    if (g == "none") Config.Props.Remove(IconKey(_picking)); else Config.Props[IconKey(_picking)] = g;
+                    AppHost.ScheduleSave();
+                }
+                if (r != null && (r.StartsWith("pick:") || r == "cancel")) { _picking = null; Rebuild(); }
+                return true;
+            }
             if (r == null) return true;
             if (r.StartsWith("role:")) _ = AppHost.Scenes.ShowRole(r[5..]);
             else if (r.StartsWith("scene:")) _ = AppHost.Obs.SetScene(r[6..]);

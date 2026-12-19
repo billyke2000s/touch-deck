@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.6
+- **Scenes page shows OBS's own scenes.** The Scenes widget now defaults to every scene OBS reports, updated live as you add or rename scenes. No matching needed (the old roles view is still an option for automatic game switching). Existing default Scenes pages are switched over.
+- **Hold a scene to give it an icon.** An icon picker opens right on the deck; tap an icon, "No icon", or Cancel. Icons are saved per scene.
+- Widgets can now handle press-and-hold themselves; holding anywhere else still opens the editor.
+
 ## 0.6.5
 - **Smoother OBS preview:** default 15 updates a second (was 4), up to 30. Frames are decoded off the UI thread so the rest of the deck doesn't stutter, and the request is capped at the tile's size. Tiles still on the old default of 4 are moved to 15.
 

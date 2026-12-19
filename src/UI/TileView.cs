@@ -76,6 +76,11 @@ namespace TouchDeck.UI
         /// <summary>Handle a tap. Return true if handled here; false lets the deck run the tile's action.</summary>
         public virtual bool Tap(Point local) => false;
 
+        /// <summary>Widgets that do their own thing on press-and-hold (instead of opening the editor) return true here.</summary>
+        public virtual bool HandlesLongPress => false;
+        /// <summary>Called after ~0.65 s of holding still. Return true if handled (the editor won't open).</summary>
+        public virtual bool LongPress(Point local) => false;
+
         /// <summary>Called when the tile's page is shown (true) or hidden/removed (false). Start/stop heavy work here.</summary>
         public virtual void SetActive(bool active) { }
 

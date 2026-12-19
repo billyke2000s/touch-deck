@@ -78,6 +78,7 @@ namespace TouchDeck.UI
             public DateTime Down;
             public TileView? Tile;
             public bool Moved, Consumed, Swiping, TileDrag, RestoreCursor, HoldFired, EditOpened;
+            public Point StartLocal;
         }
 
         public bool IsPreview => _preview;
@@ -508,9 +509,10 @@ namespace TouchDeck.UI
             t.Tile = TileAt(p);
             if (t.Tile == null) return;
             var local = TranslatePoint(p, t.Tile);
+            t.StartLocal = local;
             t.TileDrag = t.Tile.CapturesDrag(local);
             t.Tile.PressDown(local);
-            if ((Cfg.LongPressToEdit || !string.IsNullOrWhiteSpace(t.Tile.Config?.HoldScript)) && !t.TileDrag) _holdTimer.Start();
+            if ((Cfg.LongPressToEdit || t.Tile.HandlesLongPress || !string.IsNullOrWhiteSpace(t.Tile.Config?.HoldScript)) && !t.TileDrag) _holdTimer.Start();
         }
 
         void OnMove(uint id, Point p)
@@ -613,7 +615,14 @@ namespace TouchDeck.UI
                 }
                 else
                 {
-                    if (t.Consumed || held < 650 || !Cfg.LongPressToEdit) continue;
+                    if (t.Consumed || held < 650) continue;
+                    if (t.Tile.HandlesLongPress && t.Tile.LongPress(t.StartLocal))
+                    {
+                        t.Consumed = true;
+                        t.Tile.LongPressFlash();
+                        continue;
+                    }
+                    if (!Cfg.LongPressToEdit) continue;
                 }
                 t.Consumed = true;
                 t.Tile.LongPressFlash();

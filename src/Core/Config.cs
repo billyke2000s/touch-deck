@@ -185,7 +185,7 @@ namespace TouchDeck.Core
 
     public sealed class AppConfig
     {
-        public int Version { get; set; } = 7;
+        public int Version { get; set; } = 8;
         public int Rows { get; set; } = 3;
         public int Cols { get; set; } = 6;
         /// <summary>Windows device name of the touchscreen, e.g. \\.\DISPLAY2. Empty = auto-detect.</summary>
@@ -380,6 +380,15 @@ namespace TouchDeck.Core
                         b.Props["fps"] = "15";
                 Version = 7;
             }
+            if (Version < 8)
+            {
+                // v0.6.5 → v0.6.6: the default Scenes page shows the scenes OBS reports (no matching needed)
+                var sp = Pages.FirstOrDefault(x => x.Name == "Scenes");
+                foreach (var b in sp?.Buttons ?? new())
+                    if (b.Widget == WidgetType.Scenes && b.Props != null && b.Props.TryGetValue("mode", out var m) && m == "roles")
+                        b.Props["mode"] = "all";
+                Version = 8;
+            }
             foreach (var p in Pages)
             {
                 p.Buttons ??= new();
@@ -486,7 +495,7 @@ namespace TouchDeck.Core
                 Name = "Scenes",
                 Buttons =
                 {
-                    W(WidgetType.Scenes, 0, 0, 6, 2, ("mode", "roles"), ("sets", "true")),
+                    W(WidgetType.Scenes, 0, 0, 6, 2, ("mode", "all"), ("sets", "true")),
                     B(2,0,"Go live","glyph:E714",red,ActionType.ObsToggleStream),
                     B(2,1,"Record","glyph:E7C8",red,ActionType.ObsToggleRecord),
                     B(2,2,"Mute mic","glyph:E720",amber,ActionType.MicMute),

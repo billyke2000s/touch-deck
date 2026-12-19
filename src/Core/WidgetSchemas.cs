@@ -132,11 +132,11 @@ namespace TouchDeck.Core
                 }),
 
             [WidgetType.Scenes] = new(WidgetType.Scenes, "OBS scenes", "E8A9", 6, 2,
-                "Buttons for your OBS scenes, loaded live from OBS. 'Roles' follows the active scene set (Scenes tab).",
+                "Buttons for your OBS scenes, loaded live from OBS. Hold a scene to give it an icon. 'Roles' follows the active scene set (Scenes tab) instead.",
                 new PropDef[]
                 {
-                    new("mode", "Show", PropKind.Choice, "roles", new[] { "roles", "all" },
-                        "roles = Gameplay / BRB / … of the active set · all = every scene in OBS, updated automatically"),
+                    new("mode", "Show", PropKind.Choice, "all", new[] { "all", "roles" },
+                        "all = every scene OBS reports, updated automatically · roles = Gameplay / BRB / … of the active scene set"),
                     new("sets", "Show scene-set switcher", PropKind.Bool, "true"),
                     new("hide", "Hide these scenes (comma separated, 'all' mode)", PropKind.Text, ""),
                     new("helpers", "Hide helper scenes (names starting with [ or containing 'nested')", PropKind.Bool, "true"),
