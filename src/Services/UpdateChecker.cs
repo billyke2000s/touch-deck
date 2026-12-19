@@ -9,9 +9,19 @@ namespace TouchDeck.Services
     {
         public sealed record Result(bool Newer, string Latest, string Url, string Message, string DownloadUrl = "", string Sha256 = "", long Size = 0);
 
+        public static Result? LastResult { get; private set; }
+        public static DateTime LastChecked { get; private set; }
+
         public static Version Current => typeof(UpdateChecker).Assembly.GetName().Version ?? new Version(0, 0, 0);
 
         public static async Task<Result> CheckAsync(string repo)
+        {
+            var r = await CheckCore(repo);
+            LastResult = r; LastChecked = DateTime.Now;
+            return r;
+        }
+
+        static async Task<Result> CheckCore(string repo)
         {
             repo = repo.Trim().Trim('/');
             if (repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase)) repo = repo[19..];

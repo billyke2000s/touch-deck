@@ -50,6 +50,7 @@ namespace TouchDeck.UI
         public EditorWindow()
         {
             InitializeComponent();
+            InitStatusTab();
             _loading = true;
 
             WidgetCombo.ItemsSource = WidgetSchemas.All.Values.Select(s => new Opt(s.Type, s.Name)).ToList();
@@ -127,6 +128,9 @@ namespace TouchDeck.UI
                 new Opt(AmbientStyle.Photos, "Photo frame"),
                 new Opt(AmbientStyle.Clock, "Big clock"),
             };
+            var hours = Enumerable.Range(0, 24).Select(h => new Opt(h, $"{h:00}:00")).ToList();
+            NightFromCombo.ItemsSource = hours; NightFromCombo.DisplayMemberPath = "Text"; NightFromCombo.SelectedValuePath = "Value";
+            NightToCombo.ItemsSource = hours; NightToCombo.DisplayMemberPath = "Text"; NightToCombo.SelectedValuePath = "Value";
             IdleCombo.ItemsSource = new[]
             {
                 new Opt(0, "Never"), new Opt(15, "15 seconds"), new Opt(30, "30 seconds"), new Opt(60, "1 minute"),
@@ -923,6 +927,9 @@ namespace TouchDeck.UI
                 AutostartCheck.IsChecked = Cfg.StartWithWindows;
                 TouchRecoveryCheck.IsChecked = Cfg.RecoverTouchscreensOnStartup;
                 LiveStripCheck.IsChecked = Cfg.LiveStrip;
+                NightDimCheck.IsChecked = Cfg.NightDim;
+                NightFromCombo.SelectedValue = Cfg.NightFrom; NightToCombo.SelectedValue = Cfg.NightTo;
+                NightLevelSlider.Value = Cfg.NightLevel;
                 IdleCombo.SelectedValue = Cfg.IdleSeconds;
                 if (IdleCombo.SelectedIndex < 0) IdleCombo.SelectedValue = 60;
                 AmbientCombo.SelectedValue = Cfg.AmbientStyle;
@@ -994,6 +1001,10 @@ namespace TouchDeck.UI
             Cfg.StartWithWindows = AutostartCheck.IsChecked == true;
             Cfg.RecoverTouchscreensOnStartup = TouchRecoveryCheck.IsChecked == true;
             Cfg.LiveStrip = LiveStripCheck.IsChecked == true;
+            Cfg.NightDim = NightDimCheck.IsChecked == true;
+            if (NightFromCombo.SelectedValue is int nf) Cfg.NightFrom = nf;
+            if (NightToCombo.SelectedValue is int nt) Cfg.NightTo = nt;
+            Cfg.NightLevel = Math.Round(NightLevelSlider.Value, 2);
             if (IdleCombo.SelectedValue is int idle) Cfg.IdleSeconds = idle;
             if (AmbientCombo.SelectedValue is AmbientStyle st) Cfg.AmbientStyle = st;
             if (CycleCombo.SelectedItem is int cyc) Cfg.CycleSeconds = cyc;
@@ -1087,7 +1098,13 @@ namespace TouchDeck.UI
             catch (Exception ex) { MessageBox.Show(this, "That file couldn't be read: " + ex.Message, "TouchDeck"); return; }
             if (MessageBox.Show(this, "Replace your current layout and settings with this file? Your current setup is backed up first.", "TouchDeck",
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            try { File.WriteAllText(Path.Combine(ConfigStore.Folder, $"config.before-import-{DateTime.Now:yyyyMMdd-HHmmss}.json"), ConfigStore.Serialize(Cfg)); } catch { }
+            ApplyLayout(imported, "import");
+        }
+
+        /// <summary>Replace the whole config (import / restore), keeping a copy of the current one first.</summary>
+        internal void ApplyLayout(AppConfig imported, string why)
+        {
+            try { File.WriteAllText(Path.Combine(ConfigStore.Folder, $"config.before-{why}-{DateTime.Now:yyyyMMdd-HHmmss}.json"), ConfigStore.Serialize(Cfg)); } catch { }
             AppHost.Config = imported;
             AppHost.SaveNow();
             AppHost.ApplyObsSettings();

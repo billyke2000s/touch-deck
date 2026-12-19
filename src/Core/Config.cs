@@ -60,7 +60,7 @@ namespace TouchDeck.Core
     {
         Key, NowPlaying, Clock, Sensors, Graph, Mixer, Visualizer,
         ObsPreview, WebPanel, Webcam, Weather, Timer, Photos, Twitch, Minecraft, Proxmox,
-        Scenes, MicMeter, StreamHealth, About,
+        Scenes, MicMeter, StreamHealth, About, Chat,
     }
 
     public enum MediaCommand { PlayPause, Next, Previous, Stop, VolumeUp, VolumeDown, Mute }
@@ -202,6 +202,12 @@ namespace TouchDeck.Core
         public bool RecoverTouchscreensOnStartup { get; set; } = false;
         /// <summary>Red LIVE strip across the top of the deck (and screensaver) while OBS is streaming; grey REC while recording.</summary>
         public bool LiveStrip { get; set; } = true;
+        /// <summary>Darken the deck between NightFrom and NightTo (hours, 0–23; may wrap past midnight).</summary>
+        public bool NightDim { get; set; } = false;
+        public int NightFrom { get; set; } = 23;
+        public int NightTo { get; set; } = 7;
+        /// <summary>0 = no dimming, 0.85 = very dark.</summary>
+        public double NightLevel { get; set; } = 0.6;
         public bool LongPressToEdit { get; set; } = true;
         public string Accent { get; set; } = "#7C5CFF";
 
@@ -305,6 +311,7 @@ namespace TouchDeck.Core
             CycleSeconds = Math.Clamp(CycleSeconds, 5, 600);
             BackgroundDim = Math.Clamp(BackgroundDim, 0, 0.95);
             PressVolume = Math.Clamp(PressVolume, 0, 1);
+            NightFrom = Math.Clamp(NightFrom, 0, 23); NightTo = Math.Clamp(NightTo, 0, 23); NightLevel = Math.Clamp(NightLevel, 0, 0.85);
             Pages ??= new();
             if (Pages.Count == 0) Pages.AddRange(Defaults.CreatePages());
             if (Version < 2)
@@ -543,7 +550,7 @@ namespace TouchDeck.Core
 
     public static class ConfigStore
     {
-        public static string Folder { get; } = Path.Combine(
+        public static string Folder { get; set; } = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TouchDeck");
 
         public static string FilePath => Path.Combine(Folder, "config.json");
@@ -595,14 +602,71 @@ namespace TouchDeck.Core
             return cfg;
         }
 
+        // ---- automatic backups: a copy of the previous config at most every 10 minutes, the newest 10 kept ----
+        public static string BackupFolder => Path.Combine(Folder, "backups");
+        public const int BackupsKept = 10;
+        public static TimeSpan BackupEvery = TimeSpan.FromMinutes(10);
+
+        public sealed record Backup(string Path, DateTime Time, int Pages, int Tiles);
+
+        /// <summary>Newest first.</summary>
+        public static List<Backup> ListBackups()
+        {
+            var list = new List<Backup>();
+            if (!Directory.Exists(BackupFolder)) return list;
+            foreach (var f in Directory.GetFiles(BackupFolder, "config-*.json"))
+            {
+                int pages = 0, tiles = 0;
+                try
+                {
+                    var c = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(f), Options);
+                    pages = c?.Pages?.Count ?? 0; tiles = c?.Pages?.Sum(p => p.Buttons?.Count ?? 0) ?? 0;
+                }
+                catch { }
+                list.Add(new Backup(f, File.GetLastWriteTime(f), pages, tiles));
+            }
+            return list.OrderByDescending(b => b.Time).ToList();
+        }
+
+        /// <summary>Copies the current config file into backups/ if the newest backup is old enough, then prunes.</summary>
+        public static void BackupIfDue(DateTime? now = null)
+        {
+            try
+            {
+                if (!File.Exists(FilePath)) return;
+                var t = now ?? DateTime.Now;
+                Directory.CreateDirectory(BackupFolder);
+                var existing = Directory.GetFiles(BackupFolder, "config-*.json").OrderByDescending(File.GetLastWriteTime).ToList();
+                if (existing.Count > 0 && t - File.GetLastWriteTime(existing[0]) < BackupEvery) return;
+                var dest = Path.Combine(BackupFolder, $"config-{t:yyyyMMdd-HHmmss}.json");
+                File.Copy(FilePath, dest, true);
+                File.SetLastWriteTime(dest, t);
+                existing.Insert(0, dest);
+                foreach (var old in existing.Skip(BackupsKept)) { try { File.Delete(old); } catch { } }
+            }
+            catch { /* backups must never break saving */ }
+        }
+
         /// <summary>Atomic save: write to a temp file, then swap it in.</summary>
         public static void Save(AppConfig cfg)
         {
             Directory.CreateDirectory(Folder);
+            BackupIfDue();
             var tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(cfg, Options));
             if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
             else File.Move(tmp, FilePath);
+        }
+    }
+
+    public static class NightSchedule
+    {
+        /// <summary>True if hour-of-day `now` is inside [from, to), wrapping past midnight (e.g. 23 → 7). from == to means never.</summary>
+        public static bool IsNight(DateTime now, int from, int to)
+        {
+            if (from == to) return false;
+            int h = now.Hour;
+            return from < to ? h >= from && h < to : h >= from || h < to;
         }
     }
 

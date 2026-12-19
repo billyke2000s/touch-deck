@@ -329,6 +329,15 @@
 
               <TextBlock Text="Look &amp; feel" Style="{StaticResource SectionTitle}"/>
               <CheckBox x:Name="LiveStripCheck" Content="LIVE / REC strip across the top while OBS is streaming or recording" Click="Setting_Changed"/>
+              <CheckBox x:Name="NightDimCheck" Content="Dim the deck at night" Click="Setting_Changed" Margin="0,8,0,0"/>
+              <StackPanel Orientation="Horizontal" Margin="24,4,0,0">
+                <TextBlock Text="from" VerticalAlignment="Center" Foreground="{StaticResource FgMuted}" Margin="0,0,6,0"/>
+                <ComboBox x:Name="NightFromCombo" Width="80" SelectionChanged="Setting_Changed"/>
+                <TextBlock Text="to" VerticalAlignment="Center" Foreground="{StaticResource FgMuted}" Margin="10,0,6,0"/>
+                <ComboBox x:Name="NightToCombo" Width="80" SelectionChanged="Setting_Changed"/>
+              </StackPanel>
+              <TextBlock Text="How dark at night" Style="{StaticResource Caption}" Margin="24,6,0,0"/>
+              <Slider x:Name="NightLevelSlider" Minimum="0.1" Maximum="0.85" SmallChange="0.05" LargeChange="0.1" ValueChanged="Setting_Changed" Margin="24,0,0,0"/>
               <TextBlock Text="Animations" Style="{StaticResource Caption}"/>
               <ComboBox x:Name="AnimCombo" DisplayMemberPath="Text" SelectedValuePath="Value" SelectionChanged="Setting_Changed"/>
               <TextBlock Text="Accent colour" Style="{StaticResource Caption}"/>
@@ -443,6 +452,30 @@ OAuth Redirect URL https://localhost (Twitch's form requires https; TouchDeck ne
               <TextBlock x:Name="VersionText" Foreground="{StaticResource FgMuted}" FontSize="12" Margin="0,16,0,0" TextWrapping="Wrap"/>
             </StackPanel>
           </Grid>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Status" x:Name="StatusTab">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="24,12,24,24" MaxWidth="900" HorizontalAlignment="Left">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+              <Button Content="Refresh" Click="StatusRefresh_Click"/>
+              <Button Content="Copy status + error log" Click="StatusCopy_Click" Margin="8,0,0,0"/>
+              <Button Content="Open settings folder" Click="StatusFolder_Click" Margin="8,0,0,0"/>
+            </StackPanel>
+            <TextBlock Text="If something isn't working, press Copy and paste it to whoever is helping you." Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+            <StackPanel x:Name="StatusList"/>
+
+            <TextBlock Text="Layout backups" Style="{StaticResource SectionTitle}"/>
+            <TextBlock Text="TouchDeck keeps a copy of your layout and settings every 10 minutes while you change things (the newest 10). Restoring replaces your current setup; that is backed up first." Foreground="{StaticResource FgMuted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Content="Restore" Click="RestoreBackup_Click" Margin="8,0,0,0"/>
+              <ComboBox x:Name="BackupCombo" DisplayMemberPath="Text" SelectedValuePath="Value"/>
+            </DockPanel>
+
+            <TextBlock Text="Recent errors (error.log)" Style="{StaticResource SectionTitle}"/>
+            <TextBox x:Name="StatusLog" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="11" Height="220"
+                     HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"/>
+          </StackPanel>
         </ScrollViewer>
       </TabItem>
     </TabControl>

@@ -27,6 +27,7 @@ namespace TouchDeck.UI.Widgets
             WidgetType.MicMeter => new MicMeterWidget(row, col),
             WidgetType.StreamHealth => new StreamHealthWidget(row, col),
             WidgetType.About => new AboutWidget(row, col),
+            WidgetType.Chat => new ChatWidget(row, col),
             _ => new KeyView(row, col),
         };
     }

@@ -31,6 +31,9 @@ namespace TouchDeck.Core
             "Xaml_WindowedPopupClass", "SysShadow", "IME", "MSCTFIME UI", "Windows.UI.Input.InputSite.WindowClass",
         };
 
+        /// <summary>Number of window hooks currently installed by the running keeper (Status page).</summary>
+        public static int HooksActive { get; private set; }
+
         /// <summary>Call on a thread with a message loop (the UI thread).</summary>
         public void Start(CursorWall.Rect deck)
         {
@@ -50,6 +53,7 @@ namespace TouchDeck.Core
             Hook(EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND);
             Hook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW);
             Hook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE);
+            HooksActive = _hooks.Count;
             // Sweep anything already sitting on the deck.
             EnumWindows((h, _) => { Consider(h); return true; }, IntPtr.Zero);
         }
@@ -57,6 +61,7 @@ namespace TouchDeck.Core
         public void Dispose()
         {
             foreach (var h in _hooks) UnhookWinEvent(h);
+            if (_hooks.Count > 0) HooksActive = 0;
             _hooks.Clear();
             _pending.Clear();
         }

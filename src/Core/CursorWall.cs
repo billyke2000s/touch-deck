@@ -38,8 +38,25 @@ namespace TouchDeck.Core
         Rect? _allowed;
         bool _useClip;
 
+        /// <summary>The running wall (for the Status page).</summary>
+        public static CursorWall? Active { get; private set; }
+
+        /// <summary>(ok, text) for the Status page.</summary>
+        public (bool ok, string text) Describe()
+        {
+            bool hook = _hook != IntPtr.Zero;
+            bool clipNow = false;
+            if (_useClip && _allowed is Rect al && GetClipCursor(out var cur))
+                clipNow = cur.Left == al.Left && cur.Top == al.Top && cur.Right == al.Right && cur.Bottom == al.Bottom;
+            string clip = !_useClip ? "screen-edge lock off (mouse-type panel mode)"
+                        : _allowed == null ? "screen-edge lock not possible with this screen layout"
+                        : clipNow ? "screen-edge lock (ClipCursor) in place" : "screen-edge lock not in place right now (a game may own it; re-applied every 0.1 s)";
+            return (hook && (clipNow || _allowed == null || !_useClip), $"Mouse hook {(hook ? "installed" : "NOT installed")}; {clip}. Deck area {_deck}.");
+        }
+
         public void Start(Rect deck, bool useClip = true)
         {
+            Active = this;
             lock (_lock) { _deck = deck; _enabled = true; }
             _useClip = useClip;
             _allowed = AllowedRect(deck);
@@ -57,6 +74,7 @@ namespace TouchDeck.Core
         public void Dispose()
         {
             lock (_lock) _enabled = false;
+            if (Active == this) Active = null;
             _guard?.Dispose(); _guard = null;
             ReleaseClip();
             if (_threadId != 0) PostThreadMessage(_threadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);

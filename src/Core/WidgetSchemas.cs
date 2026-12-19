@@ -151,6 +151,14 @@ namespace TouchDeck.Core
                     new("label", "Label", PropKind.Text, "MIC"),
                 }),
 
+            [WidgetType.Chat] = new(WidgetType.Chat, "Twitch chat", "E8BD", 3, 2,
+                "Read-only Twitch chat. Hold a message to shout out its sender. Works without signing in (reading chat is public).",
+                new PropDef[]
+                {
+                    new("channel", "Channel (empty = the account you signed in with)", PropKind.Text, ""),
+                    new("size", "Text size", PropKind.Choice, "medium", new[] { "small", "medium", "large" }),
+                }),
+
             [WidgetType.About] = new(WidgetType.About, "About", "E946", 1, 1,
                 "Shows which TouchDeck version you're on and a small thank-you. Does nothing when tapped.",
                 new PropDef[]

@@ -70,6 +70,8 @@ namespace TouchDeck.UI
         readonly CursorWall _wall = new();
         readonly WindowKeeper _keeper = new();
         LiveStrip _live = null!;
+        bool _nightAnimating;
+        readonly System.Windows.Shapes.Rectangle _night = new() { Fill = Brushes.Black, Opacity = 0, IsHitTestVisible = false };
         // update pop-up
         Grid _updateLayer = null!;
         Border _updateInstall = null!, _updateLater = null!;
@@ -126,6 +128,7 @@ namespace TouchDeck.UI
             _live = new LiveStrip(Cfg);
             _live.VisibilityChangedByState += UpdateDotsMargin;
             _root.Children.Add(_live);
+            _root.Children.Add(_night); // night dimming sits over everything except the update pop-up
             BuildUpdatePopup();
 
             // Twitch alert banner (above everything, even the screensaver)
@@ -899,6 +902,12 @@ namespace TouchDeck.UI
         void OnTick()
         {
             MaybeShowUpdate();
+            double nightTarget = Cfg.NightDim && NightSchedule.IsNight(DateTime.Now, Cfg.NightFrom, Cfg.NightTo) ? Cfg.NightLevel : 0;
+            if (Math.Abs(_night.Opacity - nightTarget) > 0.01 && !_nightAnimating)
+            {
+                _nightAnimating = true;
+                Theme.Animate(_night, OpacityProperty, nightTarget, 1500, Cfg.Animations, done: (_, _) => _nightAnimating = false);
+            }
             _ = RefreshMedia();
             AppHost.Fps.Sample();
             UpdateLive();

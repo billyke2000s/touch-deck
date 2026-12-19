@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+- **Status tab** (editor → Status): green/red checks for screens, deck screen and why it was chosen, touchscreen mapping, mouse wall (hook + screen-edge lock), windows-off-deck guard, OBS, Twitch, updates and backups, plus the last 80 lines of error.log. **Copy status + error log** puts it all on the clipboard for troubleshooting.
+- **Automatic layout backups:** a copy of your layout and settings at most every 10 minutes while you change things, newest 10 kept (in the settings folder under backups). Restore from the Status tab; your current setup is saved first.
+- **Twitch chat widget:** read-only chat (anonymous, no sign-in needed to read), newest at the bottom with each person's chat colour; deleted messages and timeouts disappear. Hold a message to shout out its sender (needs Twitch sign-in). Defaults to your own channel. Tested against live Twitch chat.
+- **Night dimming:** darken the deck between two times (e.g. 23:00 to 07:00), with adjustable darkness, fading in and out. Settings → Look & feel.
+
 ## 0.6.9
 - **Update pop-up on the deck:** when a new version is out, a card appears on the touchscreen with Install now / Later. Install downloads, verifies and restarts with a progress percentage. Later hides it for that version until TouchDeck restarts. It never appears while you're streaming or recording; it waits until you stop.
 - TouchDeck now checks for updates every 6 hours while running, as well as at startup.

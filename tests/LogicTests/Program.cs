@@ -194,5 +194,34 @@ var m8 = ConfigStore.LoadFrom(tmp);
 Check(m8.Pages.First(p => p.Name == "Scenes").Buttons.First(b => b.Widget == WidgetType.Scenes).Props["mode"] == "all", "v0.6.6 switches the default Scenes widget to OBS's scene list");
 Check(WidgetSchemas.Get(new ButtonConfig { Widget = WidgetType.Scenes }, "mode") == "all", "new Scenes widgets default to OBS's scene list");
 
+// ---- automatic backups
+var bdir = Path.Combine(Path.GetTempPath(), "td-backup-test-" + Guid.NewGuid().ToString("N"));
+var oldFolder = ConfigStore.Folder; ConfigStore.Folder = bdir;
+var bc = new AppConfig(); bc.Normalize();
+ConfigStore.Save(bc); // first save: nothing to back up yet
+Check(ConfigStore.ListBackups().Count == 0, "no backup before a config exists");
+var t0 = new DateTime(2026, 12, 19, 12, 0, 0);
+for (int k = 0; k < 14; k++) ConfigStore.BackupIfDue(t0.AddMinutes(11 * k));
+ConfigStore.BackupIfDue(t0.AddMinutes(11 * 13 + 3)); // too soon after the last one: skipped
+var bl = ConfigStore.ListBackups();
+Check(bl.Count == ConfigStore.BackupsKept && bl[0].Time == t0.AddMinutes(11 * 13) && bl.All(b => b.Pages == 6), $"backups: one per 10 min, newest {ConfigStore.BackupsKept} kept ({bl.Count})");
+Check(ConfigStore.LoadFrom(bl[^1].Path).Pages.Count == 6, "a backup can be restored");
+ConfigStore.Folder = oldFolder;
+try { Directory.Delete(bdir, true); } catch { }
+
+// ---- night dimming schedule
+Check(NightSchedule.IsNight(new DateTime(2026,1,1,23,30,0), 23, 7) && NightSchedule.IsNight(new DateTime(2026,1,1,3,0,0), 23, 7)
+      && !NightSchedule.IsNight(new DateTime(2026,1,1,7,0,0), 23, 7) && !NightSchedule.IsNight(new DateTime(2026,1,1,12,0,0), 23, 7), "night schedule wraps midnight");
+Check(NightSchedule.IsNight(new DateTime(2026,1,1,14,0,0), 13, 17) && !NightSchedule.IsNight(new DateTime(2026,1,1,17,0,0), 13, 17) && !NightSchedule.IsNight(DateTime.Now, 5, 5), "night schedule same-day range; from==to never");
+
+// ---- Twitch chat parsing
+var pm = TwitchIrc.Parse("@badge-info=;color=#FF4500;display-name=Cool\\sGuy;id=abc-123;mod=0 :coolguy!coolguy@coolguy.tmi.twitch.tv PRIVMSG #billy :hello there: friend");
+Check(pm is { Kind: "msg", User: "coolguy", Color: "#FF4500", Id: "abc-123", Text: "hello there: friend" }, "chat PRIVMSG parsed: " + pm);
+var me = TwitchIrc.Parse(":a!a@a.tmi.twitch.tv PRIVMSG #billy :\u0001ACTION waves\u0001");
+Check(me?.Text == "waves" && me.Display == "a", "/me message unwrapped");
+Check(TwitchIrc.Parse("@login=x;target-msg-id=abc-123 :tmi.twitch.tv CLEARMSG #billy :bad")?.Id == "abc-123", "CLEARMSG gives the deleted id");
+Check(TwitchIrc.Parse("@ban-duration=600 :tmi.twitch.tv CLEARCHAT #billy :spammer")?.User == "spammer", "CLEARCHAT gives the user");
+Check(TwitchIrc.Parse("PING :tmi.twitch.tv") == null && TwitchIrc.Parse(":tmi.twitch.tv 001 justinfan1 :Welcome") == null, "other lines ignored");
+
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails;
