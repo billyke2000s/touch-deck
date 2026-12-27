@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.1
+- **Clip Bookmark:** one-press local date/time and OBS stream/recording timestamps; optional single OBS scene screenshot. No replay buffer, continuous capture or Twitch login required. Existing layouts receive a button only if the Apps page has a free cell; either action can be assigned in the editor.
+
 ## 0.7.0
 - **Status tab** (editor → Status): green/red checks for screens, deck screen and why it was chosen, touchscreen mapping, mouse wall (hook + screen-edge lock), windows-off-deck guard, OBS, Twitch, updates and backups, plus the last 80 lines of error.log. **Copy status + error log** puts it all on the clipboard for troubleshooting.
 - **Automatic layout backups:** a copy of your layout and settings at most every 10 minutes while you change things, newest 10 kept (in the settings folder under backups). Restore from the Status tab; your current setup is saved first.

@@ -102,6 +102,11 @@ namespace TouchDeck.Services
                     case ActionType.ObsToggleSource: if (RequireObs()) await _obs.ToggleSource(b.Value, b.Args); break;
                     case ActionType.ObsToggleFilter: if (RequireObs()) await _obs.ToggleFilter(b.Value, b.Args); break;
 
+                    case ActionType.ClipBookmark:
+                    case ActionType.ClipBookmarkScreenshot:
+                        Message?.Invoke(await ClipBookmarkService.SaveAsync(_obs, b.Action == ActionType.ClipBookmarkScreenshot));
+                        break;
+
                     case ActionType.TwitchClip:
                         await AppHost.Twitch.CreateClipAsync();
                         Message?.Invoke("🎬 Clip created");

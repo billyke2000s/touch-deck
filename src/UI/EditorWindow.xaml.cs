@@ -85,6 +85,8 @@ namespace TouchDeck.UI
                 new Opt(ActionType.ObsToggleFilter, "OBS: turn a filter on / off"),
                 new Opt(ActionType.ObsToggleVirtualCam, "OBS: virtual camera on / off"),
                 new Opt(ActionType.ObsToggleStudioMode, "OBS: studio mode on / off"),
+                new Opt(ActionType.ClipBookmark, "Clip Bookmark: local timestamp log"),
+                new Opt(ActionType.ClipBookmarkScreenshot, "Clip Bookmark: timestamp + OBS screenshot"),
                 new Opt(ActionType.TwitchClip, "Twitch: clip that"),
                 new Opt(ActionType.TwitchMarker, "Twitch: add stream marker"),
                 new Opt(ActionType.TwitchAd, "Twitch: run an ad"),

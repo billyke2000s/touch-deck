@@ -30,6 +30,7 @@ In **Settings > Touchscreen recovery**, enable **Restart touchscreens when Touch
 ### Twitch
 - One-time setup: dev.twitch.tv/console → Register Your Application. Use any name, OAuth Redirect URL `https://localhost` (the console rejects http even though Twitch's [Device Code Flow docs](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#device-code-grant-flow) show `http://localhost:3000`; TouchDeck never uses it, sign-in is by code with no redirect), Category Application Integration, **Client Type: Public**. Paste the Client ID into Settings → Twitch and press **Sign in**. You approve a code at twitch.tv/activate, so TouchDeck never sees your password.
 - **Keys:** clip that, stream marker, run ad, shoutout, set title/category.
+- **Local Clip Bookmark:** available on the Apps page (or select it as any key's action). Logs the press date/time, active OBS stream and recording timecodes, and program scene to `%APPDATA%\TouchDeck\ClipBookmarks\bookmarks.jsonl`. The **timestamp + OBS screenshot** action additionally saves one 960px-wide JPEG of the OBS program scene when pressed. With OBS disconnected, the wall-clock time is still saved. No video recording or replay buffer is required.
 - **Alerts on the deck:** follows, subs/gifts, bits and raids, with sound, even over the screensaver.
 - **Auto title and category:** each scene set can have a Twitch title and category. When a game activates its set, your stream info updates. If a set has no category, the game's name is used.
 

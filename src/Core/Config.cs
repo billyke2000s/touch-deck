@@ -43,6 +43,8 @@ namespace TouchDeck.Core
         TwitchShoutout,      // shout out a channel (Value = name)
         TwitchChannel,       // set title (Value) and/or category (Args)
         Cycle,               // multi-state key: each press moves to the next state and runs its steps
+        ClipBookmark,        // local timestamp log, no replay buffer
+        ClipBookmarkScreenshot, // local timestamp log plus one OBS program-scene image
     }
 
     /// <summary>One state of a cycle key.</summary>
@@ -185,7 +187,7 @@ namespace TouchDeck.Core
 
     public sealed class AppConfig
     {
-        public int Version { get; set; } = 8;
+        public int Version { get; set; } = 9;
         public int Rows { get; set; } = 3;
         public int Cols { get; set; } = 6;
         /// <summary>Windows device name of the touchscreen, e.g. \\.\DISPLAY2. Empty = auto-detect.</summary>
@@ -411,6 +413,25 @@ namespace TouchDeck.Core
                     b.ColSpan = Math.Clamp(b.ColSpan, 1, 10);
                 }
             }
+            if (Version < 9)
+            {
+                // Add to a free slot only; never overwrite a customised key or widget.
+                if (!Pages.SelectMany(p => p.Buttons).Any(b => b.Action is ActionType.ClipBookmark or ActionType.ClipBookmarkScreenshot))
+                {
+                    var page = Pages.FirstOrDefault(p => p.Name == "Apps" && !p.IsFolder);
+                    if (page != null)
+                    {
+                        for (int row = 0; row < Rows; row++)
+                        {
+                            int col = Enumerable.Range(0, Cols).FirstOrDefault(c => !page.Overlaps(row, c, 1, 1, null), -1);
+                            if (col < 0) continue;
+                            page.Buttons.Add(Defaults.ClipBookmarkButton(row, col));
+                            break;
+                        }
+                    }
+                }
+                Version = 9;
+            }
         }
     }
 
@@ -419,6 +440,9 @@ namespace TouchDeck.Core
         static ButtonConfig B(int r, int c, string label, string icon, string color, ActionType a,
             string value = "", MediaCommand media = MediaCommand.PlayPause, TileKind tile = TileKind.Normal, int page = 0)
             => new() { Row = r, Col = c, Label = label, Icon = icon, Color = color, Action = a, Value = value, Media = media, Tile = tile, TargetPage = page };
+
+        public static ButtonConfig ClipBookmarkButton(int row, int col) =>
+            B(row, col, "Clip Bookmark", "glyph:E734", "#7C5CFF", ActionType.ClipBookmark);
 
         public static List<PageConfig> CreatePages()
         {
@@ -461,6 +485,7 @@ namespace TouchDeck.Core
                     B(0,3,"Explorer","glyph:E8B7",amber,ActionType.Launch,"explorer.exe"),
                     new ButtonConfig { Row = 0, Col = 4, Label = "Lock PC", Icon = "glyph:E72E", Color = slate, Action = ActionType.Launch, Value = "rundll32.exe", Args = "user32.dll,LockWorkStation" },
                     B(0,5,"Screensaver","glyph:E7F4",purple,ActionType.ShowAmbient),
+                    ClipBookmarkButton(1,0),
                     B(2,0,"Back","glyph:E72B",slate,ActionType.PagePrevious),
                 }
             };
